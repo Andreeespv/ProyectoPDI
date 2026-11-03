@@ -1,0 +1,21 @@
+services:
+  pdi-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pdi-protoboard-dev:latest
+    container_name: pdi-protoboard-dev
+    working_dir: /workspace
+    volumes:
+      - .:/workspace
+      # Paso de socket X11 / WSLg para abrir la ventana GUI desde el contenedor
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      - /mnt/wslg:/mnt/wslg:ro
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}
+      - XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/mnt/wslg/runtime-dir}
+      - PULSE_SERVER=${PULSE_SERVER:-}
+      - QT_QPA_PLATFORM=xcb
+    stdin_open: true
+    tty: true

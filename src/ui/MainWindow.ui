@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>1180</width>
+    <height>720</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>PDI - Analizador de Protoboard y Cajas de Componentes</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QHBoxLayout" name="horizontalLayoutMain" stretch="2,3">
+    <item>
+     <widget class="QGroupBox" name="groupControlPanel">
+      <property name="title">
+       <string>Gestión de Cajas y Análisis</string>
+      </property>
+      <layout class="QVBoxLayout" name="verticalLayoutControl">
+       <item>
+        <widget class="QLabel" name="labelBoxSelect">
+         <property name="text">
+          <string>1. Caja de Componentes Activa (origen de la tabla):</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="horizontalLayoutBox">
+         <item>
+          <widget class="QComboBox" name="comboBoxes"/>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnNewBox">
+           <property name="text">
+            <string>+ Nueva Caja</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QLabel" name="labelActions">
+         <property name="text">
+          <string>2. Captura / Imagen de Protoboard:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="horizontalLayoutButtons">
+         <item>
+          <widget class="QPushButton" name="btnLoadPhoto">
+           <property name="text">
+            <string>Cargar Foto...</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnDemoBoard">
+           <property name="text">
+            <string>Generar Protoboard Demo</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnAnalyze">
+           <property name="text">
+            <string>Analizar y Guardar</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
+       </item>
+       <item>
+        <widget class="QLabel" name="labelPhotosHistory">
+         <property name="text">
+          <string>Fotos registradas en esta Caja:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QListWidget" name="listPhotos">
+         <property name="maximumSize">
+          <size>
+           <width>16777215</width>
+           <height>110</height>
+          </size>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="labelComponentsTable">
+         <property name="text">
+          <string>Componentes Reconocidos y Nodos:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QTableWidget" name="tableComponents">
+         <property name="alternatingRowColors">
+          <bool>true</bool>
+         </property>
+         <property name="selectionBehavior">
+          <enum>QAbstractItemView::SelectRows</enum>
+         </property>
+         <column>
+          <property name="text">
+           <string>Etiqueta</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>Tipo</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>Pin A</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>Pin B</string>
+          </property>
+         </column>
+         <column>
+          <property name="text">
+           <string>Confianza</string>
+          </property>
+         </column>
+        </widget>
+       </item>
+       <item>
+        <widget class="QLabel" name="labelConnections">
+         <property name="text">
+          <string>Estado de Conexiones en la Tabla:</string>
+         </property>
+        </widget>
+       </item>
+       <item>
+        <widget class="QListWidget" name="listConnections">
+         <property name="maximumSize">
+          <size>
+           <width>16777215</width>
+           <height>100</height>
+          </size>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="groupImageViewer">
+      <property name="title">
+       <string>Visor OpenCV de Protoboard</string>
+      </property>
+      <layout class="QVBoxLayout" name="verticalLayoutViewer">
+       <item>
+        <widget class="QLabel" name="labelImageCanvas">
+         <property name="minimumSize">
+          <size>
+           <width>600</width>
+           <height>480</height>
+          </size>
+         </property>
+         <property name="styleSheet">
+          <string notr="true">background-color: #1e1e1e; color: #cccccc; border: 1px solid #444444; border-radius: 4px;</string>
+         </property>
+         <property name="text">
+          <string>Carga una foto de una protoboard o pulsa &quot;Generar Protoboard Demo&quot;</string>
+         </property>
+         <property name="alignment">
+          <set>Qt::AlignCenter</set>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+  <widget class="QMenuBar" name="menubar">
+   <property name="geometry">
+    <rect>
+     <x>0</x>
+     <y>0</y>
+     <width>1180</width>
+     <height>22</height>
+    </rect>
+   </property>
+  </widget>
+  <widget class="QStatusBar" name="statusbar"/>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
