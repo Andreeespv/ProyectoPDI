@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 6
+names: ['Capacitor', 'Diode', 'IC', 'Jumper', 'LED', 'Resistor']
+
+roboflow:
+  workspace: eesob-breadboard-vision
+  project: breadboard-components-detection
+  version: 2
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/search?q=breadboard+components

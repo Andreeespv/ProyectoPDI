@@ -1,0 +1,38 @@
+[
+{
+  "directory": "/C/Users/andre/Documents/Proyectos/PDI",
+  "command": "/usr/bin/g++ -DQT_CORE_LIB -DQT_GUI_LIB -DQT_SQL_LIB -DQT_WIDGETS_LIB -I/C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/include -I/C/Users/andre/Documents/Proyectos/PDI/src -isystem /usr/include/opencv4 -isystem /usr/include/x86_64-linux-gnu/qt6/QtCore -isystem /usr/include/x86_64-linux-gnu/qt6 -isystem /usr/lib/x86_64-linux-gnu/qt6/mkspecs/linux-g++ -isystem /usr/include/x86_64-linux-gnu/qt6/QtGui -isystem /usr/include/x86_64-linux-gnu/qt6/QtWidgets -isystem /usr/include/x86_64-linux-gnu/qt6/QtSql -g -std=gnu++17 -fdiagnostics-color=always -fPIC -o CMakeFiles/ProtoboardAnalyzer.dir/ProtoboardAnalyzer_autogen/mocs_compilation.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/mocs_compilation.cpp",
+  "file": "/C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/mocs_compilation.cpp",
+  "output": "CMakeFiles/ProtoboardAnalyzer.dir/ProtoboardAnalyzer_autogen/mocs_compilation.cpp.o"
+},
+{
+  "directory": "/C/Users/andre/Documents/Proyectos/PDI",
+  "command": "/usr/bin/g++ -DQT_CORE_LIB -DQT_GUI_LIB -DQT_SQL_LIB -DQT_WIDGETS_LIB -I/C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/include -I/C/Users/andre/Documents/Proyectos/PDI/src -isystem /usr/include/opencv4 -isystem /usr/include/x86_64-linux-gnu/qt6/QtCore -isystem /usr/include/x86_64-linux-gnu/qt6 -isystem /usr/lib/x86_64-linux-gnu/qt6/mkspecs/linux-g++ -isystem /usr/include/x86_64-linux-gnu/qt6/QtGui -isystem /usr/include/x86_64-linux-gnu/qt6/QtWidgets -isystem /usr/include/x86_64-linux-gnu/qt6/QtSql -g -std=gnu++17 -fdiagnostics-color=always -fPIC -o CMakeFiles/ProtoboardAnalyzer.dir/src/main.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/src/main.cpp",
+  "file": "/C/Users/andre/Documents/Proyectos/PDI/src/main.cpp",
+  "output": "CMakeFiles/ProtoboardAnalyzer.dir/src/main.cpp.o"
+},
+{
+  "directory": "/C/Users/andre/Documents/Proyectos/PDI",
+  "command": "/usr/bin/g++ -DQT_CORE_LIB -DQT_GUI_LIB -DQT_SQL_LIB -DQT_WIDGETS_LIB -I/C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/include -I/C/Users/andre/Documents/Proyectos/PDI/src -isystem /usr/include/opencv4 -isystem /usr/include/x86_64-linux-gnu/qt6/QtCore -isystem /usr/include/x86_64-linux-gnu/qt6 -isystem /usr/lib/x86_64-linux-gnu/qt6/mkspecs/linux-g++ -isystem /usr/include/x86_64-linux-gnu/qt6/QtGui -isystem /usr/include/x86_64-linux-gnu/qt6/QtWidgets -isystem /usr/include/x86_64-linux-gnu/qt6/QtSql -g -std=gnu++17 -fdiagnostics-color=always -fPIC -o CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.cpp",
+  "file": "/C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.cpp",
+  "output": "CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o"
+},
+{
+  "directory": "/C/Users/andre/Documents/Proyectos/PDI",
+  "command": "/usr/bin/g++ -DQT_CORE_LIB -DQT_GUI_LIB -DQT_SQL_LIB -DQT_WIDGETS_LIB -I/C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/include -I/C/Users/andre/Documents/Proyectos/PDI/src -isystem /usr/include/opencv4 -isystem /usr/include/x86_64-linux-gnu/qt6/QtCore -isystem /usr/include/x86_64-linux-gnu/qt6 -isystem /usr/lib/x86_64-linux-gnu/qt6/mkspecs/linux-g++ -isystem /usr/include/x86_64-linux-gnu/qt6/QtGui -isystem /usr/include/x86_64-linux-gnu/qt6/QtWidgets -isystem /usr/include/x86_64-linux-gnu/qt6/QtSql -g -std=gnu++17 -fdiagnostics-color=always -fPIC -o CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/src/vision/ProtoboardAnalyzer.cpp",
+  "file": "/C/Users/andre/Documents/Proyectos/PDI/src/vision/ProtoboardAnalyzer.cpp",
+  "output": "CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o"
+},
+{
+  "directory": "/C/Users/andre/Documents/Proyectos/PDI",
+  "command": "/usr/bin/g++ -DQT_CORE_LIB -DQT_GUI_LIB -DQT_SQL_LIB -DQT_WIDGETS_LIB -I/C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/include -I/C/Users/andre/Documents/Proyectos/PDI/src -isystem /usr/include/opencv4 -isystem /usr/include/x86_64-linux-gnu/qt6/QtCore -isystem /usr/include/x86_64-linux-gnu/qt6 -isystem /usr/lib/x86_64-linux-gnu/qt6/mkspecs/linux-g++ -isystem /usr/include/x86_64-linux-gnu/qt6/QtGui -isystem /usr/include/x86_64-linux-gnu/qt6/QtWidgets -isystem /usr/include/x86_64-linux-gnu/qt6/QtSql -g -std=gnu++17 -fdiagnostics-color=always -fPIC -o CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/src/ui/GridCalibrationDialog.cpp",
+  "file": "/C/Users/andre/Documents/Proyectos/PDI/src/ui/GridCalibrationDialog.cpp",
+  "output": "CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o"
+},
+{
+  "directory": "/C/Users/andre/Documents/Proyectos/PDI",
+  "command": "/usr/bin/g++ -DQT_CORE_LIB -DQT_GUI_LIB -DQT_SQL_LIB -DQT_WIDGETS_LIB -I/C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/include -I/C/Users/andre/Documents/Proyectos/PDI/src -isystem /usr/include/opencv4 -isystem /usr/include/x86_64-linux-gnu/qt6/QtCore -isystem /usr/include/x86_64-linux-gnu/qt6 -isystem /usr/lib/x86_64-linux-gnu/qt6/mkspecs/linux-g++ -isystem /usr/include/x86_64-linux-gnu/qt6/QtGui -isystem /usr/include/x86_64-linux-gnu/qt6/QtWidgets -isystem /usr/include/x86_64-linux-gnu/qt6/QtSql -g -std=gnu++17 -fdiagnostics-color=always -fPIC -o CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/src/ui/MainWindow.cpp",
+  "file": "/C/Users/andre/Documents/Proyectos/PDI/src/ui/MainWindow.cpp",
+  "output": "CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o"
+}
+]

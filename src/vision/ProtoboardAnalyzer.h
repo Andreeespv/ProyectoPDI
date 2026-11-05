@@ -2,53 +2,94 @@
 
 #include "models/Types.h"
 #include <QImage>
+#include <QStringList>
 #include <opencv2/core.hpp>
 
 namespace pdi {
 
 /**
- * @brief Pipeline de visión por computador con OpenCV para detectar
- *        la cuadrícula de la protoboard, componentes y sus conexiones.
+ * @brief Pipeline de visión por computador con OpenCV y soporte para datasets/modelos
+ *        de Roboflow (formato YOLOv8 data.yaml + labels/*.txt y ONNX cv::dnn).
  */
 class ProtoboardAnalyzer {
 public:
-    ProtoboardAnalyzer() = default;
+    ProtoboardAnalyzer();
 
     /**
-     * @brief Carga una imagen desde disco en formato cv::Mat.
+     * @brief Inicializa o verifica la carpeta local del dataset de Roboflow
+     *        (dataset/roboflow_breadboard), lee data.yaml y asegura muestras listas para usar.
+     * @return Ruta absoluta del directorio del dataset de Roboflow.
+     */
+    QString ensureRoboflowDatasetReady();
+
+    /**
+     * @brief Devuelve las muestras (imagen + etiqueta YOLO .txt) disponibles en el dataset local.
+     */
+    QVector<RoboflowSampleItem> getRoboflowSamples() const;
+
+    /**
+     * @brief Devuelve la lista de clases cargadas desde data.yaml de Roboflow.
+     */
+    QStringList getRoboflowClassNames() const { return m_classNames; }
+
+    /**
+     * @brief Devuelve la ruta del directorio raíz del dataset de Roboflow activo.
+     */
+    QString datasetDirectory() const { return m_datasetDir; }
+
+    /**
+     * @brief Carga una imagen desde disco en formato cv::Mat y detecta si posee etiqueta YOLO asociada.
      */
     bool loadImage(const QString& filePath);
 
     /**
-     * @brief Genera una imagen sintética de prueba de una protoboard con componentes
-     *        para poder probar todo el flujo sin necesidad de tener una foto real a mano.
+     * @brief Genera una imagen sintética de prueba de una protoboard con componentes.
      */
     void generateDemoBoard();
 
     /**
-     * @brief Ejecuta el análisis de la protoboard (detección de contornos/componentes y nodos).
+     * @brief Ejecuta el análisis de la protoboard priorizando anotaciones/modelo de Roboflow
+     *        (o pipeline morfológico de OpenCV si es una foto externa sin anotación).
      * @param boxId ID de la caja actual a la que se asociarán los resultados.
      * @param photoId ID del registro de foto actual.
      */
     AnalysisResult analyzeBoard(int boxId, int photoId);
 
     /**
-     * @brief Devuelve la imagen anotada con los bounding boxes y nodos en formato QImage para Qt.
+     * @brief Ejecuta y genera las vistas demostrativas de Calibración Geométrica (Homografía)
+     *        y Detección de Grilla / Pines de la protoboard.
      */
-    QImage getAnnotatedQImage() const;
+    GridCalibrationResult runGridCalibration(bool simulatePerspective = true);
 
     /**
-     * @brief Devuelve la imagen original en formato QImage.
+     * @brief Mapea una coordenada (x, y) en píxeles al nodo correspondiente de la grilla calibrada.
      */
-    QImage getOriginalQImage() const;
+    static QString mapPointToGridPin(int x, int y, int imgW, int imgH);
 
+    /**
+     * @brief Extrae la columna e identificador de bloque eléctrico de un pin (ej. "C11" -> "TOP_11").
+     */
+    static QString electricalNodeKey(const QString& pin);
+
+    QImage getAnnotatedQImage() const;
+    QImage getOriginalQImage() const;
     bool hasImage() const;
 
     static QImage cvMatToQImage(const cv::Mat& mat);
 
 private:
+    void parseDataYaml(const QString& yamlPath);
+    void generateDefaultRoboflowSamples(const QString& baseDir);
+    QString findMatchingYoloLabelFile(const QString& imagePath) const;
+    bool analyzeWithRoboflowYoloLabels(const QString& labelFile, int boxId, int photoId, AnalysisResult& outResult);
+    void buildConnectionsFromPins(int photoId, AnalysisResult& result) const;
+    static cv::Mat createBaseBreadboardCanvas();
+
     cv::Mat m_originalMat;
     cv::Mat m_annotatedMat;
+    QString m_currentImagePath;
+    QString m_datasetDir;
+    QStringList m_classNames;
 };
 
 } // namespace pdi

@@ -11,14 +11,14 @@
    </rect>
   </property>
   <property name="windowTitle">
-   <string>PDI - Analizador de Protoboard y Cajas de Componentes</string>
+   <string>PDI - Analizador de Protoboard y Cajas de Componentes (Roboflow + OpenCV)</string>
   </property>
   <widget class="QWidget" name="centralwidget">
    <layout class="QHBoxLayout" name="horizontalLayoutMain" stretch="2,3">
     <item>
      <widget class="QGroupBox" name="groupControlPanel">
       <property name="title">
-       <string>Gestión de Cajas y Análisis</string>
+       <string>Gestión de Cajas y Análisis (Roboflow YOLOv8)</string>
       </property>
       <layout class="QVBoxLayout" name="verticalLayoutControl">
        <item>
@@ -43,11 +43,14 @@
         </layout>
        </item>
        <item>
-        <widget class="QLabel" name="labelActions">
+        <widget class="QLabel" name="labelRoboflowSelect">
          <property name="text">
-          <string>2. Captura / Imagen de Protoboard:</string>
+          <string>2. Dataset Roboflow Local (dataset/roboflow_breadboard):</string>
          </property>
         </widget>
+       </item>
+       <item>
+        <widget class="QComboBox" name="comboRoboflowSamples"/>
        </item>
        <item>
         <layout class="QHBoxLayout" name="horizontalLayoutButtons">
@@ -61,7 +64,7 @@
          <item>
           <widget class="QPushButton" name="btnDemoBoard">
            <property name="text">
-            <string>Generar Protoboard Demo</string>
+            <string>Generar Demo</string>
            </property>
           </widget>
          </item>
@@ -86,7 +89,7 @@
          <property name="maximumSize">
           <size>
            <width>16777215</width>
-           <height>110</height>
+           <height>100</height>
           </size>
          </property>
         </widget>
@@ -145,7 +148,7 @@
          <property name="maximumSize">
           <size>
            <width>16777215</width>
-           <height>100</height>
+           <height>95</height>
           </size>
          </property>
         </widget>
@@ -154,31 +157,36 @@
      </widget>
     </item>
     <item>
-     <widget class="QGroupBox" name="groupImageViewer">
-      <property name="title">
-       <string>Visor OpenCV de Protoboard</string>
+     <widget class="QTabWidget" name="tabViewer">
+      <property name="currentIndex">
+       <number>0</number>
       </property>
-      <layout class="QVBoxLayout" name="verticalLayoutViewer">
-       <item>
-        <widget class="QLabel" name="labelImageCanvas">
-         <property name="minimumSize">
-          <size>
-           <width>600</width>
-           <height>480</height>
-          </size>
-         </property>
-         <property name="styleSheet">
-          <string notr="true">background-color: #1e1e1e; color: #cccccc; border: 1px solid #444444; border-radius: 4px;</string>
-         </property>
-         <property name="text">
-          <string>Carga una foto de una protoboard o pulsa &quot;Generar Protoboard Demo&quot;</string>
-         </property>
-         <property name="alignment">
-          <set>Qt::AlignCenter</set>
-         </property>
-        </widget>
-       </item>
-      </layout>
+      <widget class="QWidget" name="tabMainCanvas">
+       <attribute name="title">
+        <string>Visor de Protoboard</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="verticalLayoutViewer">
+        <item>
+         <widget class="QLabel" name="labelImageCanvas">
+          <property name="minimumSize">
+           <size>
+            <width>600</width>
+            <height>480</height>
+           </size>
+          </property>
+          <property name="styleSheet">
+           <string notr="true">background-color: #1e1e1e; color: #cccccc; border: 1px solid #444444; border-radius: 4px;</string>
+          </property>
+          <property name="text">
+           <string>Selecciona una muestra del Dataset Roboflow o carga una foto de protoboard</string>
+          </property>
+          <property name="alignment">
+           <set>Qt::AlignCenter</set>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </widget>
      </widget>
     </item>
    </layout>

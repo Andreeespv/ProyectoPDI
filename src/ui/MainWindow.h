@@ -6,6 +6,10 @@
 #include <QMainWindow>
 #include <QImage>
 
+namespace pdi {
+class GridCalibrationDialog;
+}
+
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
@@ -23,6 +27,7 @@ protected:
 private slots:
     void onCreateNewBox();
     void onBoxSelectionChanged(int index);
+    void onRoboflowSampleSelected(int index);
     void onLoadPhoto();
     void onGenerateDemoBoard();
     void onAnalyzeBoard();
@@ -30,6 +35,7 @@ private slots:
 
 private:
     void refreshBoxesCombo();
+    void refreshRoboflowSamplesCombo();
     void refreshPhotosForCurrentBox();
     void populateAnalysisTables(const QVector<pdi::ComponentRecord>& components,
                                 const QVector<pdi::ConnectionRecord>& connections);
@@ -39,6 +45,7 @@ private:
     Ui::MainWindow* ui;
     pdi::DatabaseManager m_db;
     pdi::ProtoboardAnalyzer m_analyzer;
+    pdi::GridCalibrationDialog* m_calibrationTab = nullptr;
     QString m_currentImagePath;
     QImage m_currentDisplayedImage;
 };

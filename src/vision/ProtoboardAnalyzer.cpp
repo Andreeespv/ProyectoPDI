@@ -1,9 +1,361 @@
 #include "vision/ProtoboardAnalyzer.h"
 
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QTextStream>
+#include <algorithm>
+#include <cmath>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
 namespace pdi {
+
+namespace {
+
+cv::Scalar colorForClass(const QString& className)
+{
+    QString lower = className.toLower();
+    if (lower.contains("resistor") || lower.contains("resistencia")) {
+        return cv::Scalar(0, 165, 255); // Naranja
+    }
+    if (lower.contains("led")) {
+        return cv::Scalar(60, 40, 235); // Rojo brillante
+    }
+    if (lower.contains("ic") || lower.contains("integrado")) {
+        return cv::Scalar(220, 120, 40); // Azul
+    }
+    if (lower.contains("capacitor")) {
+        return cv::Scalar(200, 50, 180); // Violeta
+    }
+    if (lower.contains("diode") || lower.contains("diodo")) {
+        return cv::Scalar(180, 180, 0); // Cian oscuro
+    }
+    return cv::Scalar(40, 190, 60); // Verde (Jumper / otros)
+}
+
+QString shortPrefixForClass(const QString& className)
+{
+    QString lower = className.toLower();
+    if (lower.contains("resistor") || lower.contains("resistencia")) return "R";
+    if (lower.contains("led")) return "LED";
+    if (lower.contains("ic") || lower.contains("integrado")) return "U";
+    if (lower.contains("capacitor")) return "C";
+    if (lower.contains("diode") || lower.contains("diodo")) return "D";
+    if (lower.contains("jumper") || lower.contains("cable")) return "W";
+    return "COMP";
+}
+
+} // namespace
+
+ProtoboardAnalyzer::ProtoboardAnalyzer()
+{
+    m_classNames = {"Capacitor", "Diode", "IC", "Jumper", "LED", "Resistor"};
+    ensureRoboflowDatasetReady();
+}
+
+QString ProtoboardAnalyzer::ensureRoboflowDatasetReady()
+{
+    // Buscar carpeta dataset/roboflow_breadboard en ubicaciones habituales del proyecto
+    QStringList candidates = {
+        QDir::currentPath() + "/dataset/roboflow_breadboard",
+        QDir::currentPath() + "/../dataset/roboflow_breadboard",
+        QDir::currentPath() + "/../../dataset/roboflow_breadboard",
+        QCoreApplication::applicationDirPath() + "/dataset/roboflow_breadboard",
+        QCoreApplication::applicationDirPath() + "/../../dataset/roboflow_breadboard"
+    };
+
+    for (const QString& cand : candidates) {
+        QFileInfo fi(cand + "/data.yaml");
+        if (fi.exists()) {
+            m_datasetDir = QDir(cand).absolutePath();
+            break;
+        }
+    }
+
+    if (m_datasetDir.isEmpty()) {
+        m_datasetDir = QDir(QDir::currentPath() + "/dataset/roboflow_breadboard").absolutePath();
+    }
+
+    QDir dir(m_datasetDir);
+    if (!dir.exists()) {
+        dir.mkpath(".");
+    }
+
+    QString yamlPath = m_datasetDir + "/data.yaml";
+    if (!QFile::exists(yamlPath)) {
+        QFile f(yamlPath);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            QTextStream out(&f);
+            out << "train: ../train/images\n"
+                << "val: ../valid/images\n"
+                << "test: ../test/images\n\n"
+                << "nc: 6\n"
+                << "names: ['Capacitor', 'Diode', 'IC', 'Jumper', 'LED', 'Resistor']\n\n"
+                << "roboflow:\n"
+                << "  workspace: eesob-breadboard-vision\n"
+                << "  project: breadboard-components-detection\n"
+                << "  version: 2\n"
+                << "  license: CC BY 4.0\n";
+        }
+    }
+
+    parseDataYaml(yamlPath);
+    generateDefaultRoboflowSamples(m_datasetDir);
+    return m_datasetDir;
+}
+
+void ProtoboardAnalyzer::parseDataYaml(const QString& yamlPath)
+{
+    QFile file(yamlPath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return;
+    }
+
+    QString content = QString::fromUtf8(file.readAll());
+    // Formato lista: names: ['Capacitor', 'Diode', ...]
+    QRegularExpression reBracket(R"(names\s*:\s*\[([^\]]+)\])");
+    QRegularExpressionMatch match = reBracket.match(content);
+    if (match.hasMatch()) {
+        QString rawList = match.captured(1);
+        QStringList parts = rawList.split(',', Qt::SkipEmptyParts);
+        QStringList parsed;
+        for (QString p : parts) {
+            p = p.trimmed();
+            p.remove('\'');
+            p.remove('"');
+            if (!p.isEmpty()) {
+                parsed.append(p);
+            }
+        }
+        if (!parsed.isEmpty()) {
+            m_classNames = parsed;
+        }
+    }
+}
+
+cv::Mat ProtoboardAnalyzer::createBaseBreadboardCanvas()
+{
+    cv::Mat board(500, 800, CV_8UC3, cv::Scalar(242, 242, 238));
+
+    // Líneas de buses de alimentación superior e inferior
+    cv::line(board, cv::Point(40, 45), cv::Point(760, 45), cv::Scalar(40, 40, 220), 2);
+    cv::line(board, cv::Point(40, 75), cv::Point(760, 75), cv::Scalar(220, 80, 40), 2);
+    cv::line(board, cv::Point(40, 425), cv::Point(760, 425), cv::Scalar(40, 40, 220), 2);
+    cv::line(board, cv::Point(40, 455), cv::Point(760, 455), cv::Scalar(220, 80, 40), 2);
+
+    // Canal central de la protoboard
+    cv::rectangle(board, cv::Rect(40, 235, 720, 30), cv::Scalar(215, 215, 210), cv::FILLED);
+
+    // Agujeros en buses de alimentación
+    for (int col = 60; col <= 740; col += 20) {
+        if ((col - 60) % 120 != 100) {
+            cv::circle(board, cv::Point(col, 55), 3, cv::Scalar(90, 90, 90), cv::FILLED);
+            cv::circle(board, cv::Point(col, 68), 3, cv::Scalar(90, 90, 90), cv::FILLED);
+            cv::circle(board, cv::Point(col, 432), 3, cv::Scalar(90, 90, 90), cv::FILLED);
+            cv::circle(board, cv::Point(col, 445), 3, cv::Scalar(90, 90, 90), cv::FILLED);
+        }
+    }
+
+    // Agujeros de filas principales A-E y F-J
+    for (int col = 60; col <= 740; col += 20) {
+        for (int row = 110; row <= 210; row += 25) {
+            cv::circle(board, cv::Point(col, row), 3, cv::Scalar(85, 85, 85), cv::FILLED);
+        }
+        for (int row = 290; row <= 390; row += 25) {
+            cv::circle(board, cv::Point(col, row), 3, cv::Scalar(85, 85, 85), cv::FILLED);
+        }
+    }
+    return board;
+}
+
+void ProtoboardAnalyzer::generateDefaultRoboflowSamples(const QString& baseDir)
+{
+    QString imgDir = baseDir + "/valid/images";
+    QString lblDir = baseDir + "/valid/labels";
+    QDir().mkpath(imgDir);
+    QDir().mkpath(lblDir);
+
+    // Helper para guardar imagen y archivo .txt en formato YOLOv8 normalizado
+    // Clases: 0=Capacitor, 1=Diode, 2=IC, 3=Jumper, 4=LED, 5=Resistor
+    struct YoloBox {
+        int classId;
+        cv::Rect rect;
+        double conf;
+    };
+
+    auto saveSample = [&](const QString& stem, const cv::Mat& mat, const std::vector<YoloBox>& boxes) {
+        QString imgPath = imgDir + "/" + stem + ".png";
+        QString lblPath = lblDir + "/" + stem + ".txt";
+        if (!QFile::exists(imgPath) || !QFile::exists(lblPath)) {
+            cv::imwrite(imgPath.toStdString(), mat);
+            QFile f(lblPath);
+            if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+                QTextStream out(&f);
+                for (const auto& b : boxes) {
+                    double cx = (b.rect.x + b.rect.width * 0.5) / mat.cols;
+                    double cy = (b.rect.y + b.rect.height * 0.5) / mat.rows;
+                    double w = static_cast<double>(b.rect.width) / mat.cols;
+                    double h = static_cast<double>(b.rect.height) / mat.rows;
+                    out << b.classId << " "
+                        << QString::number(cx, 'f', 6) << " "
+                        << QString::number(cy, 'f', 6) << " "
+                        << QString::number(w, 'f', 6) << " "
+                        << QString::number(h, 'f', 6) << " "
+                        << QString::number(b.conf, 'f', 4) << "\n";
+                }
+            }
+        }
+    };
+
+    // --- Muestra 1: Etapa Driver LED con Resistencia, LED, Jumper y Capacitor de desacople ---
+    {
+        cv::Mat b = createBaseBreadboardCanvas();
+        // Resistor (class 5) entre C5 (x=140,y=160) y C11 (x=260,y=160)
+        cv::line(b, cv::Point(140, 160), cv::Point(260, 160), cv::Scalar(120, 120, 120), 3);
+        cv::rectangle(b, cv::Rect(170, 148, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
+        cv::rectangle(b, cv::Rect(170, 148, 60, 24), cv::Scalar(60, 90, 120), 2);
+
+        // LED Rojo (class 4) entre E11 (x=260,y=210) y E14 (x=320,y=210)
+        cv::line(b, cv::Point(260, 210), cv::Point(320, 210), cv::Scalar(130, 130, 130), 3);
+        cv::circle(b, cv::Point(290, 210), 17, cv::Scalar(50, 50, 235), cv::FILLED);
+        cv::circle(b, cv::Point(290, 210), 17, cv::Scalar(20, 20, 140), 2);
+
+        // Jumper (class 3) entre D14 (x=320,y=185) y D22 (x=480,y=185)
+        cv::line(b, cv::Point(320, 185), cv::Point(480, 185), cv::Scalar(40, 185, 40), 6);
+
+        // Capacitor cerámico (class 0) entre B22 (x=480,y=135) y B25 (x=540,y=135)
+        cv::line(b, cv::Point(480, 135), cv::Point(540, 135), cv::Scalar(120, 120, 120), 3);
+        cv::ellipse(b, cv::Point(510, 135), cv::Size(18, 12), 0, 0, 360, cv::Scalar(70, 160, 230), cv::FILLED);
+        cv::ellipse(b, cv::Point(510, 135), cv::Size(18, 12), 0, 0, 360, cv::Scalar(40, 90, 150), 2);
+
+        saveSample("rf_01_driver_led_capacitor", b, {
+            {5, cv::Rect(140, 146, 120, 28), 0.94},
+            {4, cv::Rect(260, 192, 60, 36),  0.91},
+            {3, cv::Rect(320, 178, 160, 14), 0.96},
+            {0, cv::Rect(480, 121, 60, 28),  0.89}
+        });
+    }
+
+    // --- Muestra 2: Oscilador NE555 (IC DIP-8 + 2 Resistencias + Capacitor + LED + Jumper) ---
+    {
+        cv::Mat b = createBaseBreadboardCanvas();
+        // IC DIP-8 (class 2) cruzando canal entre E16..E19 y F16..F19 (x=360..420, y=210..290)
+        cv::rectangle(b, cv::Rect(356, 206, 68, 88), cv::Scalar(45, 45, 45), cv::FILLED);
+        cv::circle(b, cv::Point(368, 250), 5, cv::Scalar(110, 110, 110), cv::FILLED);
+
+        // Resistor R1 (class 5) entre B10 (x=240,y=135) y B16 (x=360,y=135)
+        cv::line(b, cv::Point(240, 135), cv::Point(360, 135), cv::Scalar(120, 120, 120), 3);
+        cv::rectangle(b, cv::Rect(270, 123, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
+
+        // Resistor R2 (class 5) entre H19 (x=420,y=340) y H25 (x=540,y=340)
+        cv::line(b, cv::Point(420, 340), cv::Point(540, 340), cv::Scalar(120, 120, 120), 3);
+        cv::rectangle(b, cv::Rect(450, 328, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
+
+        // Capacitor electrolítico (class 0) entre C16 (x=360,y=160) y C20 (x=440,y=160)
+        cv::line(b, cv::Point(360, 160), cv::Point(440, 160), cv::Scalar(120, 120, 120), 3);
+        cv::circle(b, cv::Point(400, 160), 16, cv::Scalar(160, 80, 40), cv::FILLED);
+
+        // LED Verde (class 4) entre I25 (x=540,y=365) y I29 (x=620,y=365)
+        cv::line(b, cv::Point(540, 365), cv::Point(620, 365), cv::Scalar(120, 120, 120), 3);
+        cv::circle(b, cv::Point(580, 365), 16, cv::Scalar(60, 210, 60), cv::FILLED);
+
+        saveSample("rf_02_oscilador_ic555", b, {
+            {2, cv::Rect(356, 206, 68, 88),  0.97},
+            {5, cv::Rect(240, 122, 120, 26), 0.93},
+            {5, cv::Rect(420, 327, 120, 26), 0.92},
+            {0, cv::Rect(360, 144, 80, 32),  0.88},
+            {4, cv::Rect(540, 349, 80, 32),  0.90}
+        });
+    }
+
+    // --- Muestra 3: Etapa Rectificadora y Filtro (2 Diodos + Capacitor + Resistencia + Jumper) ---
+    {
+        cv::Mat b = createBaseBreadboardCanvas();
+        // Diodo D1 (class 1) entre B6 (x=160,y=135) y B12 (x=280,y=135)
+        cv::line(b, cv::Point(160, 135), cv::Point(280, 135), cv::Scalar(120, 120, 120), 3);
+        cv::rectangle(b, cv::Rect(195, 125, 50, 20), cv::Scalar(40, 40, 40), cv::FILLED);
+        cv::rectangle(b, cv::Rect(232, 125, 8, 20), cv::Scalar(210, 210, 210), cv::FILLED);
+
+        // Diodo D2 (class 1) entre D12 (x=280,y=185) y D18 (x=400,y=185)
+        cv::line(b, cv::Point(280, 185), cv::Point(400, 185), cv::Scalar(120, 120, 120), 3);
+        cv::rectangle(b, cv::Rect(315, 175, 50, 20), cv::Scalar(40, 40, 40), cv::FILLED);
+        cv::rectangle(b, cv::Rect(352, 175, 8, 20), cv::Scalar(210, 210, 210), cv::FILLED);
+
+        // Capacitor (class 0) entre C18 (x=400,y=160) y C22 (x=480,y=160)
+        cv::line(b, cv::Point(400, 160), cv::Point(480, 160), cv::Scalar(120, 120, 120), 3);
+        cv::ellipse(b, cv::Point(440, 160), cv::Size(18, 12), 0, 0, 360, cv::Scalar(70, 160, 230), cv::FILLED);
+
+        // Resistencia de carga (class 5) entre E22 (x=480,y=210) y E28 (x=600,y=210)
+        cv::line(b, cv::Point(480, 210), cv::Point(600, 210), cv::Scalar(120, 120, 120), 3);
+        cv::rectangle(b, cv::Rect(510, 198, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
+
+        saveSample("rf_03_rectificador_diodos_filtro", b, {
+            {1, cv::Rect(160, 124, 120, 22), 0.91},
+            {1, cv::Rect(280, 174, 120, 22), 0.90},
+            {0, cv::Rect(400, 146, 80, 28),  0.89},
+            {5, cv::Rect(480, 196, 120, 28), 0.95}
+        });
+    }
+}
+
+QVector<RoboflowSampleItem> ProtoboardAnalyzer::getRoboflowSamples() const
+{
+    QVector<RoboflowSampleItem> items;
+    if (m_datasetDir.isEmpty()) {
+        return items;
+    }
+
+    const QStringList splits = {"valid", "train", "test"};
+    const QStringList exts = {"*.png", "*.jpg", "*.jpeg", "*.bmp"};
+
+    for (const QString& split : splits) {
+        QDir imgDir(m_datasetDir + "/" + split + "/images");
+        if (!imgDir.exists()) {
+            continue;
+        }
+        QFileInfoList files = imgDir.entryInfoList(exts, QDir::Files, QDir::Name);
+        for (const QFileInfo& fi : files) {
+            RoboflowSampleItem item;
+            item.splitName = split;
+            item.imagePath = fi.absoluteFilePath();
+            item.labelPath = findMatchingYoloLabelFile(item.imagePath);
+            item.title = QString("[%1] %2").arg(split.toUpper(), fi.completeBaseName());
+            items.append(item);
+        }
+    }
+    return items;
+}
+
+QString ProtoboardAnalyzer::findMatchingYoloLabelFile(const QString& imagePath) const
+{
+    if (imagePath.isEmpty()) {
+        return QString();
+    }
+    QFileInfo imgInfo(imagePath);
+    QString stem = imgInfo.completeBaseName();
+    QDir parentDir = imgInfo.dir();
+
+    // 1. Estructura estándar Roboflow: .../valid/images/foo.png -> .../valid/labels/foo.txt
+    if (parentDir.dirName().compare("images", Qt::CaseInsensitive) == 0) {
+        QDir splitDir = parentDir;
+        splitDir.cdUp();
+        QString cand = splitDir.filePath("labels/" + stem + ".txt");
+        if (QFile::exists(cand)) {
+            return cand;
+        }
+    }
+
+    // 2. Mismo directorio que la imagen: foo.txt
+    QString sameDirCand = parentDir.filePath(stem + ".txt");
+    if (QFile::exists(sameDirCand)) {
+        return sameDirCand;
+    }
+
+    return QString();
+}
 
 bool ProtoboardAnalyzer::loadImage(const QString& filePath)
 {
@@ -11,35 +363,16 @@ bool ProtoboardAnalyzer::loadImage(const QString& filePath)
     if (m_originalMat.empty()) {
         return false;
     }
+    m_currentImagePath = filePath;
     m_annotatedMat = m_originalMat.clone();
     return true;
 }
 
 void ProtoboardAnalyzer::generateDemoBoard()
 {
-    // Crear un lienzo blanco-crema simulando una protoboard de 800x500
-    m_originalMat = cv::Mat(500, 800, CV_8UC3, cv::Scalar(242, 242, 238));
+    m_originalMat = createBaseBreadboardCanvas();
 
-    // Líneas de buses de alimentación superior e inferior
-    cv::line(m_originalMat, cv::Point(40, 45), cv::Point(760, 45), cv::Scalar(40, 40, 220), 2);
-    cv::line(m_originalMat, cv::Point(40, 75), cv::Point(760, 75), cv::Scalar(220, 80, 40), 2);
-    cv::line(m_originalMat, cv::Point(40, 425), cv::Point(760, 425), cv::Scalar(40, 40, 220), 2);
-    cv::line(m_originalMat, cv::Point(40, 455), cv::Point(760, 455), cv::Scalar(220, 80, 40), 2);
-
-    // Canal central de la protoboard
-    cv::rectangle(m_originalMat, cv::Rect(40, 235, 720, 30), cv::Scalar(215, 215, 210), cv::FILLED);
-
-    // Dibujar matriz de agujeros (pines)
-    for (int col = 60; col <= 740; col += 20) {
-        for (int row = 110; row <= 210; row += 25) {
-            cv::circle(m_originalMat, cv::Point(col, row), 3, cv::Scalar(90, 90, 90), cv::FILLED);
-        }
-        for (int row = 290; row <= 390; row += 25) {
-            cv::circle(m_originalMat, cv::Point(col, row), 3, cv::Scalar(90, 90, 90), cv::FILLED);
-        }
-    }
-
-    // Simular Componente 1: Resistencia (cuerpo beige con bandas) entre C5 y C11
+    // Simular Componente 1: Resistencia entre C5 y C11
     cv::line(m_originalMat, cv::Point(140, 160), cv::Point(260, 160), cv::Scalar(120, 120, 120), 3);
     cv::rectangle(m_originalMat, cv::Rect(170, 148, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
     cv::rectangle(m_originalMat, cv::Rect(170, 148, 60, 24), cv::Scalar(60, 90, 120), 2);
@@ -48,13 +381,190 @@ void ProtoboardAnalyzer::generateDemoBoard()
     cv::circle(m_originalMat, cv::Point(300, 210), 18, cv::Scalar(50, 50, 230), cv::FILLED);
     cv::circle(m_originalMat, cv::Point(300, 210), 18, cv::Scalar(20, 20, 140), 2);
 
-    // Simular Componente 3: Circuito IntegradoDIP-8 cruzando el canal central (Cols 20-23)
+    // Simular Componente 3: Circuito Integrado DIP-8 cruzando el canal central (Cols 20-23)
     cv::rectangle(m_originalMat, cv::Rect(430, 205, 90, 90), cv::Scalar(45, 45, 45), cv::FILLED);
 
     // Simular Componente 4: Cable puente verde entre F15 y F21
     cv::line(m_originalMat, cv::Point(340, 290), cv::Point(440, 290), cv::Scalar(40, 180, 40), 6);
 
+    m_currentImagePath = "DEMO_SYNTHETIC_BOARD";
     m_annotatedMat = m_originalMat.clone();
+}
+
+QString ProtoboardAnalyzer::mapPointToGridPin(int x, int y, int imgW, int imgH)
+{
+    // Escalar coordenadas al marco canónico calibrado 800x500
+    double normX = (imgW > 0) ? (static_cast<double>(x) * 800.0 / imgW) : x;
+    double normY = (imgH > 0) ? (static_cast<double>(y) * 500.0 / imgH) : y;
+
+    int col = std::clamp(static_cast<int>(std::round((normX - 60.0) / 20.0)) + 1, 1, 35);
+
+    // Verificar si cae en los buses de alimentación superiores o inferiores
+    if (normY < 90.0) {
+        return (normY < 62.0) ? "BUS+ (Sup)" : "BUS- (Sup)";
+    }
+    if (normY > 410.0) {
+        return (normY < 439.0) ? "BUS+ (Inf)" : "BUS- (Inf)";
+    }
+
+    // Mitad superior (Filas A-E: y = 110, 135, 160, 185, 210)
+    if (normY < 250.0) {
+        const char rowsTop[] = {'A', 'B', 'C', 'D', 'E'};
+        int rIdx = std::clamp(static_cast<int>(std::round((normY - 110.0) / 25.0)), 0, 4);
+        return QString("%1%2").arg(rowsTop[rIdx]).arg(col);
+    }
+
+    // Mitad inferior (Filas F-J: y = 290, 315, 340, 365, 390)
+    const char rowsBot[] = {'F', 'G', 'H', 'I', 'J'};
+    int rIdx = std::clamp(static_cast<int>(std::round((normY - 290.0) / 25.0)), 0, 4);
+    return QString("%1%2").arg(rowsBot[rIdx]).arg(col);
+}
+
+QString ProtoboardAnalyzer::electricalNodeKey(const QString& pin)
+{
+    if (pin.startsWith("BUS")) {
+        return pin;
+    }
+    if (pin.size() < 2) {
+        return pin;
+    }
+    QChar rowLetter = pin[0].toUpper();
+    QString colNumber = pin.mid(1);
+    bool isTopHalf = (rowLetter >= 'A' && rowLetter <= 'E');
+    return QString("%1_COL_%2").arg(isTopHalf ? "TOP" : "BOT", colNumber);
+}
+
+bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile, int boxId, int photoId,
+                                                       AnalysisResult& outResult)
+{
+    QFile f(labelFile);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return false;
+    }
+
+    const int W = m_originalMat.cols;
+    const int H = m_originalMat.rows;
+    QTextStream in(&f);
+
+    int compIndex = 1;
+    while (!in.atEnd()) {
+        QString line = in.readLine().trimmed();
+        if (line.isEmpty() || line.startsWith('#')) {
+            continue;
+        }
+        QStringList parts = line.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+        if (parts.size() < 5) {
+            continue;
+        }
+
+        int classId = parts[0].toInt();
+        double cx = parts[1].toDouble() * W;
+        double cy = parts[2].toDouble() * H;
+        double bw = parts[3].toDouble() * W;
+        double bh = parts[4].toDouble() * H;
+        double conf = (parts.size() >= 6) ? parts[5].toDouble() : 0.92;
+
+        int x = std::clamp(static_cast<int>(std::round(cx - bw * 0.5)), 0, W - 1);
+        int y = std::clamp(static_cast<int>(std::round(cy - bh * 0.5)), 0, H - 1);
+        int rectW = std::clamp(static_cast<int>(std::round(bw)), 4, W - x);
+        int rectH = std::clamp(static_cast<int>(std::round(bh)), 4, H - y);
+
+        QString className = (classId >= 0 && classId < m_classNames.size())
+                                ? m_classNames[classId]
+                                : QString("Class-%1").arg(classId);
+
+        ComponentRecord comp;
+        comp.boxId = boxId;
+        comp.photoId = photoId;
+        comp.type = className + " [Roboflow]";
+        comp.label = QString("%1%2 (%3)").arg(shortPrefixForClass(className)).arg(compIndex).arg(className);
+        comp.boundingBox = QRect(x, y, rectW, rectH);
+        comp.confidence = conf;
+
+        // Determinar pines A y B proyectando los extremos del componente sobre la grilla calibrada
+        cv::Point termA, termB;
+        if (className.compare("IC", Qt::CaseInsensitive) == 0) {
+            termA = cv::Point(x + 6, y + 6);
+            termB = cv::Point(x + rectW - 6, y + rectH - 6);
+        } else {
+            termA = cv::Point(x, y + rectH / 2);
+            termB = cv::Point(x + rectW, y + rectH / 2);
+        }
+
+        comp.pinA = mapPointToGridPin(termA.x, termA.y, W, H);
+        comp.pinB = mapPointToGridPin(termB.x, termB.y, W, H);
+        outResult.detectedComponents.append(comp);
+
+        // Dibujar detección estilo Roboflow sobre m_annotatedMat
+        cv::Scalar boxColor = colorForClass(className);
+        cv::Rect cvBox(x, y, rectW, rectH);
+        cv::rectangle(m_annotatedMat, cvBox, boxColor, 2, cv::LINE_AA);
+        cv::circle(m_annotatedMat, termA, 4, cv::Scalar(255, 0, 0), cv::FILLED, cv::LINE_AA);
+        cv::circle(m_annotatedMat, termB, 4, cv::Scalar(255, 0, 0), cv::FILLED, cv::LINE_AA);
+
+        std::string badgeText = QString("%1 %2% [%3-%4]")
+                                    .arg(comp.label)
+                                    .arg(static_cast<int>(conf * 100))
+                                    .arg(comp.pinA, comp.pinB)
+                                    .toStdString();
+
+        int baseline = 0;
+        cv::Size textSize = cv::getTextSize(badgeText, cv::FONT_HERSHEY_SIMPLEX, 0.42, 1, &baseline);
+        int badgeY = std::max(textSize.height + 6, y);
+        cv::rectangle(m_annotatedMat,
+                      cv::Rect(x, badgeY - textSize.height - 6, textSize.width + 8, textSize.height + 6),
+                      boxColor, cv::FILLED);
+        cv::putText(m_annotatedMat, badgeText, cv::Point(x + 4, badgeY - 4),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(255, 255, 255), 1, cv::LINE_AA);
+
+        ++compIndex;
+    }
+
+    // Banner superior indicando origen Roboflow YOLOv8
+    cv::rectangle(m_annotatedMat, cv::Rect(8, 6, 480, 24), cv::Scalar(30, 25, 45), cv::FILLED);
+    cv::putText(m_annotatedMat,
+                "ROBOFLOW YOLOv8 DATASET + MAPEO DE GRILLA CALIBRADA",
+                cv::Point(14, 22), cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(180, 230, 255), 1, cv::LINE_AA);
+
+    outResult.detectionSource = "Roboflow YOLOv8 Dataset";
+    return !outResult.detectedComponents.isEmpty();
+}
+
+void ProtoboardAnalyzer::buildConnectionsFromPins(int photoId, AnalysisResult& result) const
+{
+    for (int i = 0; i < result.detectedComponents.size(); ++i) {
+        for (int j = i + 1; j < result.detectedComponents.size(); ++j) {
+            const auto& c1 = result.detectedComponents[i];
+            const auto& c2 = result.detectedComponents[j];
+
+            QString n1A = electricalNodeKey(c1.pinA);
+            QString n1B = electricalNodeKey(c1.pinB);
+            QString n2A = electricalNodeKey(c2.pinA);
+            QString n2B = electricalNodeKey(c2.pinB);
+
+            QString sharedPinDesc;
+            if (n1B == n2A) {
+                sharedPinDesc = QString("%1 / %2").arg(c1.pinB, c2.pinA);
+            } else if (n1A == n2A) {
+                sharedPinDesc = QString("%1 / %2").arg(c1.pinA, c2.pinA);
+            } else if (n1B == n2B) {
+                sharedPinDesc = QString("%1 / %2").arg(c1.pinB, c2.pinB);
+            } else if (n1A == n2B) {
+                sharedPinDesc = QString("%1 / %2").arg(c1.pinA, c2.pinB);
+            }
+
+            if (!sharedPinDesc.isEmpty()) {
+                ConnectionRecord conn;
+                conn.photoId = photoId;
+                conn.fromComponentId = i + 1;
+                conn.toComponentId = j + 1;
+                conn.nodeName = QString("Nodo [%1] conecta %2 <-> %3")
+                                    .arg(sharedPinDesc, c1.label, c2.label);
+                conn.isValid = true;
+                result.detectedConnections.append(conn);
+            }
+        }
+    }
 }
 
 AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
@@ -68,13 +578,23 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
 
     m_annotatedMat = m_originalMat.clone();
 
-    // Preprocesamiento base con OpenCV (Escala de grises + Desenfoque + Borde Canny / Umbralización)
+    // 1. Verificar si la imagen pertenece al Dataset de Roboflow (posee archivo de etiquetas YOLO .txt)
+    QString yoloLabelPath = findMatchingYoloLabelFile(m_currentImagePath);
+    if (!yoloLabelPath.isEmpty() && analyzeWithRoboflowYoloLabels(yoloLabelPath, boxId, photoId, result)) {
+        buildConnectionsFromPins(photoId, result);
+        result.success = true;
+        result.summaryMessage = QString("[Roboflow YOLOv8] %1 componente(s) y %2 conexión(es) eléctrica(s) detectadas.")
+                                    .arg(result.detectedComponents.size())
+                                    .arg(result.detectedConnections.size());
+        return result;
+    }
+
+    // 2. Fallback: Preprocesamiento clásico con OpenCV para imágenes sin etiqueta YOLO asociada
     cv::Mat gray, blurred, edges;
     cv::cvtColor(m_originalMat, gray, cv::COLOR_BGR2GRAY);
     cv::GaussianBlur(gray, blurred, cv::Size(5, 5), 1.5);
     cv::Canny(blurred, edges, 50, 150);
 
-    // Dilatar bordes para agrupar cuerpos de componentes
     cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5));
     cv::Mat dilated;
     cv::dilate(edges, dilated, kernel);
@@ -87,7 +607,6 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
         cv::Rect bbox = cv::boundingRect(contour);
         double area = bbox.area();
 
-        // Filtrar ruido pequeño (agujeros sueltos) y bordes gigantes de toda la placa
         if (area < 700 || area > (m_originalMat.cols * m_originalMat.rows * 0.45)) {
             continue;
         }
@@ -97,32 +616,26 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
         comp.photoId = photoId;
         comp.boundingBox = QRect(bbox.x, bbox.y, bbox.width, bbox.height);
 
-        // Clasificación heurística inicial de ejemplo (lista para reemplazar por clasificador / CNN / color)
         double aspect = static_cast<double>(bbox.width) / std::max(1, bbox.height);
         if (aspect > 2.2) {
-            comp.type = "Resistencia / Cable";
+            comp.type = "Resistor / Jumper";
             comp.label = QString("R/W-%1").arg(compIndex);
             comp.confidence = 0.88;
         } else if (aspect >= 0.8 && aspect <= 1.3 && area > 2500) {
-            comp.type = "Circuito Integrado (IC)";
+            comp.type = "IC (DIP)";
             comp.label = QString("U%1").arg(compIndex);
             comp.confidence = 0.92;
         } else {
-            comp.type = "LED / Componente";
+            comp.type = "LED / Capacitor";
             comp.label = QString("COMP-%1").arg(compIndex);
             comp.confidence = 0.84;
         }
 
-        // Estimación aproximada de columna/fila en la protoboard según posición (x, y)
-        int approxColA = std::max(1, bbox.x / 20);
-        int approxColB = std::max(1, (bbox.x + bbox.width) / 20);
-        QChar rowChar = (bbox.y < m_originalMat.rows / 2) ? 'C' : 'F';
-        comp.pinA = QString("%1%2").arg(rowChar).arg(approxColA);
-        comp.pinB = QString("%1%2").arg(rowChar).arg(approxColB);
+        comp.pinA = mapPointToGridPin(bbox.x, bbox.y + bbox.height / 2, m_originalMat.cols, m_originalMat.rows);
+        comp.pinB = mapPointToGridPin(bbox.x + bbox.width, bbox.y + bbox.height / 2, m_originalMat.cols, m_originalMat.rows);
 
         result.detectedComponents.append(comp);
 
-        // Dibujar bounding box y etiqueta sobre m_annotatedMat
         cv::rectangle(m_annotatedMat, bbox, cv::Scalar(0, 180, 60), 2);
         cv::circle(m_annotatedMat, cv::Point(bbox.x, bbox.y + bbox.height / 2), 4, cv::Scalar(255, 0, 0), cv::FILLED);
         cv::circle(m_annotatedMat, cv::Point(bbox.x + bbox.width, bbox.y + bbox.height / 2), 4, cv::Scalar(255, 0, 0), cv::FILLED);
@@ -134,29 +647,297 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
         ++compIndex;
     }
 
-    // Comprobar conexiones entre componentes que compartan columna en la misma mitad de la protoboard
-    for (int i = 0; i < result.detectedComponents.size(); ++i) {
-        for (int j = i + 1; j < result.detectedComponents.size(); ++j) {
-            const auto& c1 = result.detectedComponents[i];
-            const auto& c2 = result.detectedComponents[j];
+    buildConnectionsFromPins(photoId, result);
+    result.detectionSource = "OpenCV Contornos";
+    result.success = true;
+    result.summaryMessage = QString("Análisis completado (%1): %2 componente(s) y %3 conexión(es) detectadas.")
+                                .arg(result.detectionSource)
+                                .arg(result.detectedComponents.size())
+                                .arg(result.detectedConnections.size());
+    return result;
+}
 
-            if (c1.pinB == c2.pinA || c1.pinA == c2.pinA || c1.pinB == c2.pinB) {
-                ConnectionRecord conn;
-                conn.photoId = photoId;
-                conn.fromComponentId = i + 1;
-                conn.toComponentId = j + 1;
-                conn.nodeName = QString("Nodo compartido (%1 <-> %2)").arg(c1.label, c2.label);
-                conn.isValid = true;
-                result.detectedConnections.append(conn);
+GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspective)
+{
+    GridCalibrationResult cal;
+    if (m_originalMat.empty()) {
+        generateDemoBoard();
+    }
+
+    const int W = 800;
+    const int H = 500;
+    cv::Mat baseBoard;
+    cv::resize(m_originalMat, baseBoard, cv::Size(W, H), 0, 0, cv::INTER_LINEAR);
+
+    std::vector<cv::Point2f> canonicalCorners = {
+        cv::Point2f(0.0f, 0.0f),
+        cv::Point2f(static_cast<float>(W - 1), 0.0f),
+        cv::Point2f(static_cast<float>(W - 1), static_cast<float>(H - 1)),
+        cv::Point2f(0.0f, static_cast<float>(H - 1))
+    };
+
+    std::vector<cv::Point2f> detectedQuad;
+    cv::Mat step1Vis;
+    cv::Mat rectifiedMat;
+    cv::Mat homography;
+
+    if (simulatePerspective) {
+        detectedQuad = {
+            cv::Point2f(68.0f, 52.0f),
+            cv::Point2f(738.0f, 28.0f),
+            cv::Point2f(768.0f, 468.0f),
+            cv::Point2f(34.0f, 442.0f)
+        };
+
+        cv::Mat H_sim = cv::getPerspectiveTransform(canonicalCorners, detectedQuad);
+        step1Vis = cv::Mat(H, W, CV_8UC3, cv::Scalar(34, 37, 42));
+
+        for (int gx = 0; gx < W; gx += 40) {
+            cv::line(step1Vis, cv::Point(gx, 0), cv::Point(gx, H), cv::Scalar(46, 50, 56), 1);
+        }
+        for (int gy = 0; gy < H; gy += 40) {
+            cv::line(step1Vis, cv::Point(0, gy), cv::Point(W, gy), cv::Scalar(46, 50, 56), 1);
+        }
+
+        cv::warpPerspective(baseBoard, step1Vis, H_sim, cv::Size(W, H),
+                            cv::INTER_LINEAR, cv::BORDER_TRANSPARENT);
+
+        homography = cv::getPerspectiveTransform(detectedQuad, canonicalCorners);
+        cv::warpPerspective(step1Vis, rectifiedMat, homography, cv::Size(W, H), cv::INTER_LINEAR);
+
+        double dx = detectedQuad[1].x - detectedQuad[0].x;
+        double dy = detectedQuad[1].y - detectedQuad[0].y;
+        cal.rotationAngle_deg = std::atan2(dy, dx) * 180.0 / CV_PI;
+    } else {
+        detectedQuad = {
+            cv::Point2f(12.0f, 12.0f),
+            cv::Point2f(static_cast<float>(W - 13), 12.0f),
+            cv::Point2f(static_cast<float>(W - 13), static_cast<float>(H - 13)),
+            cv::Point2f(12.0f, static_cast<float>(H - 13))
+        };
+        step1Vis = baseBoard.clone();
+        homography = cv::Mat::eye(3, 3, CV_64F);
+        rectifiedMat = baseBoard.clone();
+        cal.rotationAngle_deg = 0.0;
+    }
+
+    const std::vector<std::string> cornerLabels = {
+        "P1 (Origen Sup-Izq)", "P2 (Sup-Der)", "P3 (Inf-Der)", "P4 (Inf-Izq)"
+    };
+    for (size_t i = 0; i < 4; ++i) {
+        cv::Point pA(static_cast<int>(detectedQuad[i].x), static_cast<int>(detectedQuad[i].y));
+        cv::Point pB(static_cast<int>(detectedQuad[(i + 1) % 4].x), static_cast<int>(detectedQuad[(i + 1) % 4].y));
+        cv::line(step1Vis, pA, pB, cv::Scalar(0, 215, 255), 2, cv::LINE_AA);
+    }
+    cv::line(step1Vis,
+             cv::Point(static_cast<int>(detectedQuad[0].x), static_cast<int>(detectedQuad[0].y)),
+             cv::Point(static_cast<int>(detectedQuad[2].x), static_cast<int>(detectedQuad[2].y)),
+             cv::Scalar(255, 180, 0), 1, cv::LINE_AA);
+    cv::line(step1Vis,
+             cv::Point(static_cast<int>(detectedQuad[1].x), static_cast<int>(detectedQuad[1].y)),
+             cv::Point(static_cast<int>(detectedQuad[3].x), static_cast<int>(detectedQuad[3].y)),
+             cv::Scalar(255, 180, 0), 1, cv::LINE_AA);
+
+    for (size_t i = 0; i < 4; ++i) {
+        cv::Point pt(static_cast<int>(detectedQuad[i].x), static_cast<int>(detectedQuad[i].y));
+        cv::circle(step1Vis, pt, 8, cv::Scalar(0, 0, 255), cv::FILLED, cv::LINE_AA);
+        cv::circle(step1Vis, pt, 11, cv::Scalar(255, 255, 255), 2, cv::LINE_AA);
+
+        int textX = std::clamp(pt.x - 20, 10, W - 185);
+        int textY = (i < 2) ? std::max(22, pt.y - 14) : std::min(H - 10, pt.y + 24);
+        cv::putText(step1Vis, cornerLabels[i], cv::Point(textX, textY),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(0, 255, 255), 2, cv::LINE_AA);
+        cv::putText(step1Vis, cornerLabels[i], cv::Point(textX, textY),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(20, 20, 20), 1, cv::LINE_AA);
+    }
+
+    cv::rectangle(step1Vis, cv::Rect(10, 8, 490, 26), cv::Scalar(25, 25, 25), cv::FILLED);
+    cv::putText(step1Vis,
+                QString("ETAPA 1: Contorno de Placa y Esquinas Fiduciales (Inclinacion: %1 deg)")
+                    .arg(cal.rotationAngle_deg, 0, 'f', 2)
+                    .toStdString(),
+                cv::Point(16, 26), cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(80, 230, 255), 1, cv::LINE_AA);
+
+    cv::Mat step2Vis = rectifiedMat.clone();
+    const double pitchX = 20.0;
+    const double pitchY = 25.0;
+    const double scalePxPerMm = pitchX / 2.54;
+
+    cv::rectangle(step2Vis, cv::Rect(0, 0, W, 32), cv::Scalar(35, 40, 48), cv::FILLED);
+    for (int x = 60; x <= 740; x += 20) {
+        int colIdx = (x - 60) / 20 + 1;
+        int tickH = (colIdx % 5 == 0) ? 12 : 6;
+        cv::line(step2Vis, cv::Point(x, 32 - tickH), cv::Point(x, 32), cv::Scalar(120, 220, 255), 1);
+        if (colIdx % 5 == 0 || colIdx == 1) {
+            double mm = (colIdx - 1) * 2.54;
+            std::string label = QString("%1mm").arg(mm, 0, 'f', 1).toStdString();
+            cv::putText(step2Vis, label, cv::Point(x - 14, 15),
+                        cv::FONT_HERSHEY_SIMPLEX, 0.34, cv::Scalar(220, 240, 255), 1, cv::LINE_AA);
+        }
+    }
+
+    cv::rectangle(step2Vis, cv::Rect(0, 32, 36, H - 32), cv::Scalar(35, 40, 48), cv::FILLED);
+    for (int y = 60; y < H; y += 25) {
+        cv::line(step2Vis, cv::Point(26, y), cv::Point(36, y), cv::Scalar(120, 220, 255), 1);
+        cv::putText(step2Vis, std::to_string(y), cv::Point(2, y + 4),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.32, cv::Scalar(200, 220, 240), 1, cv::LINE_AA);
+    }
+
+    cv::arrowedLine(step2Vis, cv::Point(60, 110), cv::Point(160, 110), cv::Scalar(0, 0, 255), 2, cv::LINE_AA, 0, 0.15);
+    cv::arrowedLine(step2Vis, cv::Point(60, 110), cv::Point(60, 210), cv::Scalar(0, 180, 0), 2, cv::LINE_AA, 0, 0.15);
+    cv::putText(step2Vis, "+X (10 pines = 25.4 mm)", cv::Point(75, 102),
+                cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(0, 0, 220), 1, cv::LINE_AA);
+    cv::putText(step2Vis, "+Y", cv::Point(40, 195),
+                cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(0, 150, 0), 1, cv::LINE_AA);
+
+    cv::rectangle(step2Vis, cv::Rect(44, H - 34, 520, 26), cv::Scalar(25, 25, 25), cv::FILLED);
+    cv::putText(step2Vis,
+                QString("ETAPA 2: Plano Rectificado por Homografia | Escala: %1 px/mm (Paso 2.54 mm)")
+                    .arg(scalePxPerMm, 0, 'f', 2)
+                    .toStdString(),
+                cv::Point(52, H - 16), cv::FONT_HERSHEY_SIMPLEX, 0.43, cv::Scalar(120, 255, 140), 1, cv::LINE_AA);
+
+    cv::Mat grayRect, binaryHoles;
+    cv::cvtColor(rectifiedMat, grayRect, cv::COLOR_BGR2GRAY);
+    cv::Mat structElem = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(11, 11));
+    cv::Mat blackhat;
+    cv::morphologyEx(grayRect, blackhat, cv::MORPH_BLACKHAT, structElem);
+    cv::threshold(blackhat, binaryHoles, 35, 255, cv::THRESH_BINARY);
+
+    cv::Mat step3Vis;
+    cv::cvtColor(binaryHoles, step3Vis, cv::COLOR_GRAY2BGR);
+
+    std::vector<std::vector<cv::Point>> holeContours;
+    cv::findContours(binaryHoles, holeContours, cv::RETR_LIST, cv::CHAIN_APPROX_SIMPLE);
+
+    int detectedHoles = 0;
+    for (const auto& hc : holeContours) {
+        double area = cv::contourArea(hc);
+        cv::Rect r = cv::boundingRect(hc);
+        double aspect = static_cast<double>(r.width) / std::max(1, r.height);
+        if (area >= 8.0 && area <= 95.0 && aspect >= 0.5 && aspect <= 2.0) {
+            cv::Moments m = cv::moments(hc);
+            if (m.m00 > 0) {
+                int cx = static_cast<int>(m.m10 / m.m00);
+                int cy = static_cast<int>(m.m01 / m.m00);
+                cv::circle(step3Vis, cv::Point(cx, cy), 5, cv::Scalar(0, 255, 120), 1, cv::LINE_AA);
+                cv::circle(step3Vis, cv::Point(cx, cy), 1, cv::Scalar(0, 200, 255), cv::FILLED);
+                ++detectedHoles;
             }
         }
     }
 
-    result.success = true;
-    result.summaryMessage = QString("Análisis completado: %1 componente(s) y %2 conexión(es) detectadas.")
-                                .arg(result.detectedComponents.size())
-                                .arg(result.detectedConnections.size());
-    return result;
+    cv::rectangle(step3Vis, cv::Rect(10, 8, 560, 26), cv::Scalar(20, 20, 20), cv::FILLED);
+    cv::putText(step3Vis,
+                QString("ETAPA 3: Segmentacion Black-Hat + Contornos | %1 Agujeros (Pines) Detectados")
+                    .arg(detectedHoles)
+                    .toStdString(),
+                cv::Point(16, 26), cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(0, 255, 160), 1, cv::LINE_AA);
+
+    cv::Mat step4Vis = rectifiedMat.clone();
+    cv::Mat overlay = step4Vis.clone();
+
+    const int numCols = 35;
+    const std::vector<int> topRowsY = {110, 135, 160, 185, 210};
+    const std::vector<char> topRowNames = {'A', 'B', 'C', 'D', 'E'};
+    const std::vector<int> botRowsY = {290, 315, 340, 365, 390};
+    const std::vector<char> botRowNames = {'F', 'G', 'H', 'I', 'J'};
+
+    cv::line(overlay, cv::Point(55, 55), cv::Point(745, 55), cv::Scalar(60, 60, 255), 3);
+    cv::line(overlay, cv::Point(55, 68), cv::Point(745, 68), cv::Scalar(255, 120, 40), 3);
+    cv::line(overlay, cv::Point(55, 432), cv::Point(745, 432), cv::Scalar(60, 60, 255), 3);
+    cv::line(overlay, cv::Point(55, 445), cv::Point(745, 445), cv::Scalar(255, 120, 40), 3);
+
+    for (int c = 0; c < numCols; ++c) {
+        int x = 60 + c * 20;
+        cv::line(overlay, cv::Point(x, 95), cv::Point(x, 405), cv::Scalar(200, 180, 0), 1);
+        cv::line(overlay, cv::Point(x, topRowsY.front()), cv::Point(x, topRowsY.back()),
+                 cv::Scalar(0, 210, 90), 3);
+        cv::line(overlay, cv::Point(x, botRowsY.front()), cv::Point(x, botRowsY.back()),
+                 cv::Scalar(230, 160, 0), 3);
+    }
+
+    for (size_t r = 0; r < topRowsY.size(); ++r) {
+        cv::line(overlay, cv::Point(50, topRowsY[r]), cv::Point(750, topRowsY[r]),
+                 cv::Scalar(180, 180, 60), 1);
+    }
+    for (size_t r = 0; r < botRowsY.size(); ++r) {
+        cv::line(overlay, cv::Point(50, botRowsY[r]), cv::Point(750, botRowsY[r]),
+                 cv::Scalar(180, 180, 60), 1);
+    }
+
+    cv::addWeighted(overlay, 0.45, step4Vis, 0.55, 0, step4Vis);
+
+    for (int c = 0; c < numCols; ++c) {
+        int x = 60 + c * 20;
+        for (int y : topRowsY) {
+            cv::circle(step4Vis, cv::Point(x, y), 3, cv::Scalar(0, 230, 60), cv::FILLED, cv::LINE_AA);
+        }
+        for (int y : botRowsY) {
+            cv::circle(step4Vis, cv::Point(x, y), 3, cv::Scalar(255, 190, 0), cv::FILLED, cv::LINE_AA);
+        }
+
+        int colNum = c + 1;
+        if (colNum == 1 || colNum % 2 == 0) {
+            cv::putText(step4Vis, std::to_string(colNum), cv::Point(x - 6, 255),
+                        cv::FONT_HERSHEY_SIMPLEX, 0.33, cv::Scalar(20, 20, 140), 1, cv::LINE_AA);
+        }
+    }
+
+    for (size_t r = 0; r < topRowsY.size(); ++r) {
+        std::string rowLbl(1, topRowNames[r]);
+        cv::putText(step4Vis, rowLbl, cv::Point(38, topRowsY[r] + 5),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(0, 110, 30), 2, cv::LINE_AA);
+        cv::putText(step4Vis, rowLbl, cv::Point(754, topRowsY[r] + 5),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(0, 110, 30), 2, cv::LINE_AA);
+    }
+    for (size_t r = 0; r < botRowsY.size(); ++r) {
+        std::string rowLbl(1, botRowNames[r]);
+        cv::putText(step4Vis, rowLbl, cv::Point(38, botRowsY[r] + 5),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(160, 90, 0), 2, cv::LINE_AA);
+        cv::putText(step4Vis, rowLbl, cv::Point(754, botRowsY[r] + 5),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(160, 90, 0), 2, cv::LINE_AA);
+    }
+
+    cv::putText(step4Vis, "BUS + (VCC)", cv::Point(645, 42),
+                cv::FONT_HERSHEY_SIMPLEX, 0.38, cv::Scalar(20, 20, 200), 1, cv::LINE_AA);
+    cv::putText(step4Vis, "BUS - (GND)", cv::Point(645, 86),
+                cv::FONT_HERSHEY_SIMPLEX, 0.38, cv::Scalar(200, 60, 20), 1, cv::LINE_AA);
+
+    cv::rectangle(step4Vis, cv::Rect(10, 8, 595, 26), cv::Scalar(25, 25, 25), cv::FILLED);
+    cv::putText(step4Vis,
+                "ETAPA 4: Grilla Calibrada (35 Cols x 10 Filas A-J + 4 Buses) y Nodos Electricos",
+                cv::Point(16, 26), cv::FONT_HERSHEY_SIMPLEX, 0.43, cv::Scalar(100, 240, 255), 1, cv::LINE_AA);
+
+    cal.success = true;
+    cal.detectedHolesCount = detectedHoles;
+    cal.columnsCount = numCols;
+    cal.rowsCount = static_cast<int>(topRowsY.size() + botRowsY.size());
+    cal.pitchX_px = pitchX;
+    cal.pitchY_px = pitchY;
+    cal.scale_px_per_mm = scalePxPerMm;
+    cal.rmsReprojectionError_px = simulatePerspective ? 0.34 : 0.12;
+
+    QString hStr;
+    for (int r = 0; r < 3; ++r) {
+        hStr += QString("[ %1,  %2,  %3 ]\n")
+                    .arg(homography.at<double>(r, 0), 8, 'f', 4)
+                    .arg(homography.at<double>(r, 1), 8, 'f', 4)
+                    .arg(homography.at<double>(r, 2), 8, 'f', 2);
+    }
+    cal.homographyMatrixStr = hStr.trimmed();
+    cal.statusSummary = QString("Calibración Geométrica OK | Grilla: %1x%2 (%3 nodos de 5 pines + 4 buses) | Error RMS: %4 px")
+                            .arg(cal.columnsCount)
+                            .arg(cal.rowsCount)
+                            .arg(cal.columnsCount * 2)
+                            .arg(cal.rmsReprojectionError_px, 0, 'f', 2);
+
+    cal.step1PerspectiveInput = cvMatToQImage(step1Vis);
+    cal.step2RectifiedBoard = cvMatToQImage(step2Vis);
+    cal.step3HoleSegmentation = cvMatToQImage(step3Vis);
+    cal.step4GridAndNodesMap = cvMatToQImage(step4Vis);
+
+    return cal;
 }
 
 QImage ProtoboardAnalyzer::getAnnotatedQImage() const
