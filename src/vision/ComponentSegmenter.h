@@ -11,6 +11,11 @@ struct DetectedComponent {
     cv::Point2f centroid;   // Centroide geométrico
     double area;            // Área en píxeles
     double aspectRatio;     // Relación de aspecto ancho/alto
+
+    cv::Point2f pinA_point;
+    cv::Point2f pinB_point;
+    std::string pinA_grid;
+    std::string pinB_grid;
 };
 
 class ComponentSegmenter {
