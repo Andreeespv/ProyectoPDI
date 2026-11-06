@@ -10,14 +10,17 @@
 #define UI_MAINWINDOW_H
 
 #include <QtCore/QVariant>
+#include <QtGui/QAction>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QGroupBox>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
+#include <QtWidgets/QLineEdit>
 #include <QtWidgets/QListWidget>
 #include <QtWidgets/QMainWindow>
+#include <QtWidgets/QMenu>
 #include <QtWidgets/QMenuBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QStatusBar>
@@ -31,6 +34,11 @@ QT_BEGIN_NAMESPACE
 class Ui_MainWindow
 {
 public:
+    QAction *actionExportReport;
+    QAction *actionExportCsv;
+    QAction *actionExportJson;
+    QAction *actionExportSpice;
+    QAction *actionExit;
     QWidget *centralwidget;
     QHBoxLayout *horizontalLayoutMain;
     QGroupBox *groupControlPanel;
@@ -45,9 +53,14 @@ public:
     QPushButton *btnLoadPhoto;
     QPushButton *btnDemoBoard;
     QPushButton *btnAnalyze;
+    QPushButton *btnExport;
     QLabel *labelPhotosHistory;
     QListWidget *listPhotos;
     QLabel *labelComponentsTable;
+    QHBoxLayout *horizontalLayoutQuery;
+    QComboBox *comboTypeFilter;
+    QLineEdit *lineEditNodeQuery;
+    QPushButton *btnClearQuery;
     QTableWidget *tableComponents;
     QLabel *labelConnections;
     QListWidget *listConnections;
@@ -56,13 +69,24 @@ public:
     QVBoxLayout *verticalLayoutViewer;
     QLabel *labelImageCanvas;
     QMenuBar *menubar;
+    QMenu *menuArchivo;
     QStatusBar *statusbar;
 
     void setupUi(QMainWindow *MainWindow)
     {
         if (MainWindow->objectName().isEmpty())
             MainWindow->setObjectName("MainWindow");
-        MainWindow->resize(1180, 720);
+        MainWindow->resize(1220, 740);
+        actionExportReport = new QAction(MainWindow);
+        actionExportReport->setObjectName("actionExportReport");
+        actionExportCsv = new QAction(MainWindow);
+        actionExportCsv->setObjectName("actionExportCsv");
+        actionExportJson = new QAction(MainWindow);
+        actionExportJson->setObjectName("actionExportJson");
+        actionExportSpice = new QAction(MainWindow);
+        actionExportSpice->setObjectName("actionExportSpice");
+        actionExit = new QAction(MainWindow);
+        actionExit->setObjectName("actionExit");
         centralwidget = new QWidget(MainWindow);
         centralwidget->setObjectName("centralwidget");
         horizontalLayoutMain = new QHBoxLayout(centralwidget);
@@ -118,6 +142,11 @@ public:
 
         horizontalLayoutButtons->addWidget(btnAnalyze);
 
+        btnExport = new QPushButton(groupControlPanel);
+        btnExport->setObjectName("btnExport");
+
+        horizontalLayoutButtons->addWidget(btnExport);
+
 
         verticalLayoutControl->addLayout(horizontalLayoutButtons);
 
@@ -128,7 +157,7 @@ public:
 
         listPhotos = new QListWidget(groupControlPanel);
         listPhotos->setObjectName("listPhotos");
-        listPhotos->setMaximumSize(QSize(16777215, 100));
+        listPhotos->setMaximumSize(QSize(16777215, 90));
 
         verticalLayoutControl->addWidget(listPhotos);
 
@@ -136,6 +165,26 @@ public:
         labelComponentsTable->setObjectName("labelComponentsTable");
 
         verticalLayoutControl->addWidget(labelComponentsTable);
+
+        horizontalLayoutQuery = new QHBoxLayout();
+        horizontalLayoutQuery->setObjectName("horizontalLayoutQuery");
+        comboTypeFilter = new QComboBox(groupControlPanel);
+        comboTypeFilter->setObjectName("comboTypeFilter");
+
+        horizontalLayoutQuery->addWidget(comboTypeFilter);
+
+        lineEditNodeQuery = new QLineEdit(groupControlPanel);
+        lineEditNodeQuery->setObjectName("lineEditNodeQuery");
+
+        horizontalLayoutQuery->addWidget(lineEditNodeQuery);
+
+        btnClearQuery = new QPushButton(groupControlPanel);
+        btnClearQuery->setObjectName("btnClearQuery");
+
+        horizontalLayoutQuery->addWidget(btnClearQuery);
+
+
+        verticalLayoutControl->addLayout(horizontalLayoutQuery);
 
         tableComponents = new QTableWidget(groupControlPanel);
         if (tableComponents->columnCount() < 5)
@@ -163,7 +212,7 @@ public:
 
         listConnections = new QListWidget(groupControlPanel);
         listConnections->setObjectName("listConnections");
-        listConnections->setMaximumSize(QSize(16777215, 95));
+        listConnections->setMaximumSize(QSize(16777215, 125));
 
         verticalLayoutControl->addWidget(listConnections);
 
@@ -193,11 +242,22 @@ public:
         MainWindow->setCentralWidget(centralwidget);
         menubar = new QMenuBar(MainWindow);
         menubar->setObjectName("menubar");
-        menubar->setGeometry(QRect(0, 0, 1180, 22));
+        menubar->setGeometry(QRect(0, 0, 1220, 22));
+        menuArchivo = new QMenu(menubar);
+        menuArchivo->setObjectName("menuArchivo");
         MainWindow->setMenuBar(menubar);
         statusbar = new QStatusBar(MainWindow);
         statusbar->setObjectName("statusbar");
         MainWindow->setStatusBar(statusbar);
+
+        menubar->addAction(menuArchivo->menuAction());
+        menuArchivo->addAction(actionExportReport);
+        menuArchivo->addSeparator();
+        menuArchivo->addAction(actionExportCsv);
+        menuArchivo->addAction(actionExportJson);
+        menuArchivo->addAction(actionExportSpice);
+        menuArchivo->addSeparator();
+        menuArchivo->addAction(actionExit);
 
         retranslateUi(MainWindow);
 
@@ -210,15 +270,35 @@ public:
     void retranslateUi(QMainWindow *MainWindow)
     {
         MainWindow->setWindowTitle(QCoreApplication::translate("MainWindow", "PDI - Analizador de Protoboard y Cajas de Componentes (Roboflow + OpenCV)", nullptr));
-        groupControlPanel->setTitle(QCoreApplication::translate("MainWindow", "Gesti\303\263n de Cajas y An\303\241lisis (Roboflow YOLOv8)", nullptr));
+        actionExportReport->setText(QCoreApplication::translate("MainWindow", "Exportar Topolog\303\255a y Reporte...", nullptr));
+#if QT_CONFIG(shortcut)
+        actionExportReport->setShortcut(QCoreApplication::translate("MainWindow", "Ctrl+E", nullptr));
+#endif // QT_CONFIG(shortcut)
+        actionExportCsv->setText(QCoreApplication::translate("MainWindow", "Exportar a CSV (Excel)...", nullptr));
+        actionExportJson->setText(QCoreApplication::translate("MainWindow", "Exportar a JSON...", nullptr));
+        actionExportSpice->setText(QCoreApplication::translate("MainWindow", "Exportar Netlist SPICE (.cir)...", nullptr));
+        actionExit->setText(QCoreApplication::translate("MainWindow", "Salir", nullptr));
+#if QT_CONFIG(shortcut)
+        actionExit->setShortcut(QCoreApplication::translate("MainWindow", "Ctrl+Q", nullptr));
+#endif // QT_CONFIG(shortcut)
+        groupControlPanel->setTitle(QCoreApplication::translate("MainWindow", "Gesti\303\263n de Cajas, Consultas y Topolog\303\255a (Roboflow YOLOv8)", nullptr));
         labelBoxSelect->setText(QCoreApplication::translate("MainWindow", "1. Caja de Componentes Activa (origen de la tabla):", nullptr));
         btnNewBox->setText(QCoreApplication::translate("MainWindow", "+ Nueva Caja", nullptr));
         labelRoboflowSelect->setText(QCoreApplication::translate("MainWindow", "2. Dataset Roboflow Local (dataset/roboflow_breadboard):", nullptr));
         btnLoadPhoto->setText(QCoreApplication::translate("MainWindow", "Cargar Foto...", nullptr));
         btnDemoBoard->setText(QCoreApplication::translate("MainWindow", "Generar Demo", nullptr));
         btnAnalyze->setText(QCoreApplication::translate("MainWindow", "Analizar y Guardar", nullptr));
+#if QT_CONFIG(tooltip)
+        btnExport->setToolTip(QCoreApplication::translate("MainWindow", "Exportar reporte de componentes, conexiones y topolog\303\255a de nodos (CSV / JSON / SPICE)", nullptr));
+#endif // QT_CONFIG(tooltip)
+        btnExport->setText(QCoreApplication::translate("MainWindow", "Exportar...", nullptr));
         labelPhotosHistory->setText(QCoreApplication::translate("MainWindow", "Fotos registradas en esta Caja:", nullptr));
-        labelComponentsTable->setText(QCoreApplication::translate("MainWindow", "Componentes Reconocidos y Nodos:", nullptr));
+        labelComponentsTable->setText(QCoreApplication::translate("MainWindow", "Consulta de Componentes Reconocidos y Nodos:", nullptr));
+#if QT_CONFIG(tooltip)
+        comboTypeFilter->setToolTip(QCoreApplication::translate("MainWindow", "Filtrar por tipo de componente", nullptr));
+#endif // QT_CONFIG(tooltip)
+        lineEditNodeQuery->setPlaceholderText(QCoreApplication::translate("MainWindow", "Consultar pin o nodo (ej. C11, TOP_COL_11, BUS+)...", nullptr));
+        btnClearQuery->setText(QCoreApplication::translate("MainWindow", "Limpiar", nullptr));
         QTableWidgetItem *___qtablewidgetitem = tableComponents->horizontalHeaderItem(0);
         ___qtablewidgetitem->setText(QCoreApplication::translate("MainWindow", "Etiqueta", nullptr));
         QTableWidgetItem *___qtablewidgetitem1 = tableComponents->horizontalHeaderItem(1);
@@ -229,9 +309,10 @@ public:
         ___qtablewidgetitem3->setText(QCoreApplication::translate("MainWindow", "Pin B", nullptr));
         QTableWidgetItem *___qtablewidgetitem4 = tableComponents->horizontalHeaderItem(4);
         ___qtablewidgetitem4->setText(QCoreApplication::translate("MainWindow", "Confianza", nullptr));
-        labelConnections->setText(QCoreApplication::translate("MainWindow", "Estado de Conexiones en la Tabla:", nullptr));
+        labelConnections->setText(QCoreApplication::translate("MainWindow", "Topolog\303\255a de Nodos El\303\251ctricos y Conexiones (doble clic para filtrar nodo):", nullptr));
         labelImageCanvas->setText(QCoreApplication::translate("MainWindow", "Selecciona una muestra del Dataset Roboflow o carga una foto de protoboard", nullptr));
         tabViewer->setTabText(tabViewer->indexOf(tabMainCanvas), QCoreApplication::translate("MainWindow", "Visor de Protoboard", nullptr));
+        menuArchivo->setTitle(QCoreApplication::translate("MainWindow", "&Archivo / Exportaci\303\263n", nullptr));
     } // retranslateUi
 
 };

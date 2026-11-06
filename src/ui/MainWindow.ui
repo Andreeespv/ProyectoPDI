@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1180</width>
-    <height>720</height>
+    <width>1220</width>
+    <height>740</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -18,7 +18,7 @@
     <item>
      <widget class="QGroupBox" name="groupControlPanel">
       <property name="title">
-       <string>Gestión de Cajas y Análisis (Roboflow YOLOv8)</string>
+       <string>Gestión de Cajas, Consultas y Topología (Roboflow YOLOv8)</string>
       </property>
       <layout class="QVBoxLayout" name="verticalLayoutControl">
        <item>
@@ -75,6 +75,16 @@
            </property>
           </widget>
          </item>
+         <item>
+          <widget class="QPushButton" name="btnExport">
+           <property name="toolTip">
+            <string>Exportar reporte de componentes, conexiones y topología de nodos (CSV / JSON / SPICE)</string>
+           </property>
+           <property name="text">
+            <string>Exportar...</string>
+           </property>
+          </widget>
+         </item>
         </layout>
        </item>
        <item>
@@ -89,7 +99,7 @@
          <property name="maximumSize">
           <size>
            <width>16777215</width>
-           <height>100</height>
+           <height>90</height>
           </size>
          </property>
         </widget>
@@ -97,9 +107,34 @@
        <item>
         <widget class="QLabel" name="labelComponentsTable">
          <property name="text">
-          <string>Componentes Reconocidos y Nodos:</string>
+          <string>Consulta de Componentes Reconocidos y Nodos:</string>
          </property>
         </widget>
+       </item>
+       <item>
+        <layout class="QHBoxLayout" name="horizontalLayoutQuery">
+         <item>
+          <widget class="QComboBox" name="comboTypeFilter">
+           <property name="toolTip">
+            <string>Filtrar por tipo de componente</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QLineEdit" name="lineEditNodeQuery">
+           <property name="placeholderText">
+            <string>Consultar pin o nodo (ej. C11, TOP_COL_11, BUS+)...</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnClearQuery">
+           <property name="text">
+            <string>Limpiar</string>
+           </property>
+          </widget>
+         </item>
+        </layout>
        </item>
        <item>
         <widget class="QTableWidget" name="tableComponents">
@@ -139,7 +174,7 @@
        <item>
         <widget class="QLabel" name="labelConnections">
          <property name="text">
-          <string>Estado de Conexiones en la Tabla:</string>
+          <string>Topología de Nodos Eléctricos y Conexiones (doble clic para filtrar nodo):</string>
          </property>
         </widget>
        </item>
@@ -148,7 +183,7 @@
          <property name="maximumSize">
           <size>
            <width>16777215</width>
-           <height>95</height>
+           <height>125</height>
           </size>
          </property>
         </widget>
@@ -196,12 +231,56 @@
     <rect>
      <x>0</x>
      <y>0</y>
-     <width>1180</width>
+     <width>1220</width>
      <height>22</height>
     </rect>
    </property>
+   <widget class="QMenu" name="menuArchivo">
+    <property name="title">
+     <string>&amp;Archivo / Exportación</string>
+    </property>
+    <addaction name="actionExportReport"/>
+    <addaction name="separator"/>
+    <addaction name="actionExportCsv"/>
+    <addaction name="actionExportJson"/>
+    <addaction name="actionExportSpice"/>
+    <addaction name="separator"/>
+    <addaction name="actionExit"/>
+   </widget>
+   <addaction name="menuArchivo"/>
   </widget>
   <widget class="QStatusBar" name="statusbar"/>
+  <action name="actionExportReport">
+   <property name="text">
+    <string>Exportar Topología y Reporte...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+E</string>
+   </property>
+  </action>
+  <action name="actionExportCsv">
+   <property name="text">
+    <string>Exportar a CSV (Excel)...</string>
+   </property>
+  </action>
+  <action name="actionExportJson">
+   <property name="text">
+    <string>Exportar a JSON...</string>
+   </property>
+  </action>
+  <action name="actionExportSpice">
+   <property name="text">
+    <string>Exportar Netlist SPICE (.cir)...</string>
+   </property>
+  </action>
+  <action name="actionExit">
+   <property name="text">
+    <string>Salir</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+Q</string>
+   </property>
+  </action>
  </widget>
  <resources/>
  <connections/>

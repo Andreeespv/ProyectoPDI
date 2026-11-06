@@ -3,8 +3,10 @@
 #include "database/DatabaseManager.h"
 #include "vision/ProtoboardAnalyzer.h"
 
-#include <QMainWindow>
 #include <QImage>
+#include <QMainWindow>
+
+class QListWidgetItem;
 
 namespace pdi {
 class GridCalibrationDialog;
@@ -33,14 +35,29 @@ private slots:
     void onAnalyzeBoard();
     void onPhotoHistorySelected();
 
+    // Consultas de componentes y topología de nodos
+    void onQueryFilterChanged();
+    void onClearQueryFilter();
+    void onTopologyItemDoubleClicked(QListWidgetItem* item);
+
+    // Acciones de exportación desde GUI (Botón y Menú)
+    void onExportReportDialog();
+    void onExportCsv();
+    void onExportJson();
+    void onExportSpice();
+
 private:
     void refreshBoxesCombo();
     void refreshRoboflowSamplesCombo();
+    void refreshTypeFilterCombo();
     void refreshPhotosForCurrentBox();
     void populateAnalysisTables(const QVector<pdi::ComponentRecord>& components,
-                                const QVector<pdi::ConnectionRecord>& connections);
+                                const QVector<pdi::ConnectionRecord>& connections,
+                                const QVector<pdi::NodeTopologyRecord>& topologies);
     void updateCanvasImage(const QImage& img);
     int currentBoxId() const;
+    int ensureActivePhotoAnalyzed();
+    void performExportWithFilter(const QString& defaultExt, const QString& fileFilter);
 
     Ui::MainWindow* ui;
     pdi::DatabaseManager m_db;
@@ -48,4 +65,5 @@ private:
     pdi::GridCalibrationDialog* m_calibrationTab = nullptr;
     QString m_currentImagePath;
     QImage m_currentDisplayedImage;
+    int m_currentPhotoId = -1;
 };

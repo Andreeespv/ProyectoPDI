@@ -324,6 +324,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/ProtoboardAnalyzer_autogen/mocs_compilation.cp
   /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
   /usr/include/x86_64-linux-gnu/gnu/stubs.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QList \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QMap \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QObject \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QPoint \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QRect \
@@ -528,6 +529,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/ProtoboardAnalyzer_autogen/mocs_compilation.cp
 CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/database/DatabaseManager.cpp \
   src/database/DatabaseManager.h \
   src/models/Types.h \
+  src/vision/ProtoboardAnalyzer.h \
   /usr/include/alloca.h \
   /usr/include/asm-generic/errno-base.h \
   /usr/include/asm-generic/errno.h \
@@ -545,11 +547,14 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/c++/13/bits/allocator.h \
   /usr/include/c++/13/bits/atomic_base.h \
   /usr/include/c++/13/bits/atomic_lockfree_defines.h \
+  /usr/include/c++/13/bits/basic_ios.h \
+  /usr/include/c++/13/bits/basic_ios.tcc \
   /usr/include/c++/13/bits/basic_string.h \
   /usr/include/c++/13/bits/basic_string.tcc \
   /usr/include/c++/13/bits/char_traits.h \
   /usr/include/c++/13/bits/charconv.h \
   /usr/include/c++/13/bits/chrono.h \
+  /usr/include/c++/13/bits/codecvt.h \
   /usr/include/c++/13/bits/concept_check.h \
   /usr/include/c++/13/bits/cpp_type_traits.h \
   /usr/include/c++/13/bits/cxxabi_forced.h \
@@ -559,6 +564,10 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/c++/13/bits/exception.h \
   /usr/include/c++/13/bits/exception_defines.h \
   /usr/include/c++/13/bits/exception_ptr.h \
+  /usr/include/c++/13/bits/fs_dir.h \
+  /usr/include/c++/13/bits/fs_fwd.h \
+  /usr/include/c++/13/bits/fs_ops.h \
+  /usr/include/c++/13/bits/fs_path.h \
   /usr/include/c++/13/bits/functexcept.h \
   /usr/include/c++/13/bits/functional_hash.h \
   /usr/include/c++/13/bits/hash_bytes.h \
@@ -566,9 +575,15 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/c++/13/bits/hashtable_policy.h \
   /usr/include/c++/13/bits/invoke.h \
   /usr/include/c++/13/bits/ios_base.h \
+  /usr/include/c++/13/bits/istream.tcc \
   /usr/include/c++/13/bits/list.tcc \
   /usr/include/c++/13/bits/locale_classes.h \
   /usr/include/c++/13/bits/locale_classes.tcc \
+  /usr/include/c++/13/bits/locale_conv.h \
+  /usr/include/c++/13/bits/locale_facets.h \
+  /usr/include/c++/13/bits/locale_facets.tcc \
+  /usr/include/c++/13/bits/locale_facets_nonio.h \
+  /usr/include/c++/13/bits/locale_facets_nonio.tcc \
   /usr/include/c++/13/bits/localefwd.h \
   /usr/include/c++/13/bits/memory_resource.h \
   /usr/include/c++/13/bits/memoryfwd.h \
@@ -576,11 +591,13 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/c++/13/bits/nested_exception.h \
   /usr/include/c++/13/bits/new_allocator.h \
   /usr/include/c++/13/bits/node_handle.h \
+  /usr/include/c++/13/bits/ostream.tcc \
   /usr/include/c++/13/bits/ostream_insert.h \
   /usr/include/c++/13/bits/parse_numbers.h \
   /usr/include/c++/13/bits/postypes.h \
   /usr/include/c++/13/bits/predefined_ops.h \
   /usr/include/c++/13/bits/ptr_traits.h \
+  /usr/include/c++/13/bits/quoted_string.h \
   /usr/include/c++/13/bits/range_access.h \
   /usr/include/c++/13/bits/refwrap.h \
   /usr/include/c++/13/bits/requires_hosted.h \
@@ -588,8 +605,10 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/c++/13/bits/shared_ptr_atomic.h \
   /usr/include/c++/13/bits/shared_ptr_base.h \
   /usr/include/c++/13/bits/specfun.h \
+  /usr/include/c++/13/bits/sstream.tcc \
   /usr/include/c++/13/bits/std_abs.h \
   /usr/include/c++/13/bits/std_function.h \
+  /usr/include/c++/13/bits/std_mutex.h \
   /usr/include/c++/13/bits/stl_algo.h \
   /usr/include/c++/13/bits/stl_algobase.h \
   /usr/include/c++/13/bits/stl_bvector.h \
@@ -616,6 +635,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/c++/13/bits/string_view.tcc \
   /usr/include/c++/13/bits/stringfwd.h \
   /usr/include/c++/13/bits/uniform_int_dist.h \
+  /usr/include/c++/13/bits/unique_lock.h \
   /usr/include/c++/13/bits/unique_ptr.h \
   /usr/include/c++/13/bits/unordered_map.h \
   /usr/include/c++/13/bits/uses_allocator.h \
@@ -624,10 +644,14 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/c++/13/bits/vector.tcc \
   /usr/include/c++/13/cctype \
   /usr/include/c++/13/cerrno \
+  /usr/include/c++/13/cfloat \
   /usr/include/c++/13/chrono \
+  /usr/include/c++/13/climits \
   /usr/include/c++/13/clocale \
   /usr/include/c++/13/cmath \
+  /usr/include/c++/13/codecvt \
   /usr/include/c++/13/compare \
+  /usr/include/c++/13/complex \
   /usr/include/c++/13/cstddef \
   /usr/include/c++/13/cstdint \
   /usr/include/c++/13/cstdio \
@@ -635,6 +659,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/c++/13/cstring \
   /usr/include/c++/13/ctime \
   /usr/include/c++/13/cwchar \
+  /usr/include/c++/13/cwctype \
   /usr/include/c++/13/debug/assertions.h \
   /usr/include/c++/13/debug/debug.h \
   /usr/include/c++/13/exception \
@@ -645,23 +670,31 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/c++/13/ext/numeric_traits.h \
   /usr/include/c++/13/ext/string_conversions.h \
   /usr/include/c++/13/ext/type_traits.h \
+  /usr/include/c++/13/filesystem \
   /usr/include/c++/13/functional \
   /usr/include/c++/13/initializer_list \
+  /usr/include/c++/13/iomanip \
+  /usr/include/c++/13/ios \
   /usr/include/c++/13/iosfwd \
+  /usr/include/c++/13/istream \
   /usr/include/c++/13/iterator \
   /usr/include/c++/13/limits \
   /usr/include/c++/13/list \
+  /usr/include/c++/13/locale \
   /usr/include/c++/13/map \
   /usr/include/c++/13/memory \
+  /usr/include/c++/13/mutex \
   /usr/include/c++/13/new \
   /usr/include/c++/13/numeric \
   /usr/include/c++/13/optional \
+  /usr/include/c++/13/ostream \
   /usr/include/c++/13/pstl/execution_defs.h \
   /usr/include/c++/13/pstl/glue_algorithm_defs.h \
   /usr/include/c++/13/pstl/glue_memory_defs.h \
   /usr/include/c++/13/pstl/glue_numeric_defs.h \
   /usr/include/c++/13/pstl/pstl_config.h \
   /usr/include/c++/13/ratio \
+  /usr/include/c++/13/sstream \
   /usr/include/c++/13/stdexcept \
   /usr/include/c++/13/stdlib.h \
   /usr/include/c++/13/streambuf \
@@ -693,11 +726,38 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/errno.h \
   /usr/include/features-time64.h \
   /usr/include/features.h \
+  /usr/include/libintl.h \
   /usr/include/limits.h \
   /usr/include/linux/errno.h \
   /usr/include/linux/limits.h \
   /usr/include/locale.h \
   /usr/include/math.h \
+  /usr/include/opencv4/opencv2/core.hpp \
+  /usr/include/opencv4/opencv2/core/base.hpp \
+  /usr/include/opencv4/opencv2/core/bufferpool.hpp \
+  /usr/include/opencv4/opencv2/core/check.hpp \
+  /usr/include/opencv4/opencv2/core/cv_cpu_dispatch.h \
+  /usr/include/opencv4/opencv2/core/cvdef.h \
+  /usr/include/opencv4/opencv2/core/cvstd.hpp \
+  /usr/include/opencv4/opencv2/core/cvstd.inl.hpp \
+  /usr/include/opencv4/opencv2/core/cvstd_wrapper.hpp \
+  /usr/include/opencv4/opencv2/core/fast_math.hpp \
+  /usr/include/opencv4/opencv2/core/hal/interface.h \
+  /usr/include/opencv4/opencv2/core/mat.hpp \
+  /usr/include/opencv4/opencv2/core/mat.inl.hpp \
+  /usr/include/opencv4/opencv2/core/matx.hpp \
+  /usr/include/opencv4/opencv2/core/neon_utils.hpp \
+  /usr/include/opencv4/opencv2/core/operations.hpp \
+  /usr/include/opencv4/opencv2/core/optim.hpp \
+  /usr/include/opencv4/opencv2/core/ovx.hpp \
+  /usr/include/opencv4/opencv2/core/persistence.hpp \
+  /usr/include/opencv4/opencv2/core/saturate.hpp \
+  /usr/include/opencv4/opencv2/core/traits.hpp \
+  /usr/include/opencv4/opencv2/core/types.hpp \
+  /usr/include/opencv4/opencv2/core/utility.hpp \
+  /usr/include/opencv4/opencv2/core/version.hpp \
+  /usr/include/opencv4/opencv2/core/vsx_utils.hpp \
+  /usr/include/opencv4/opencv2/opencv_modules.hpp \
   /usr/include/pthread.h \
   /usr/include/sched.h \
   /usr/include/stdc-predef.h \
@@ -708,6 +768,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/strings.h \
   /usr/include/time.h \
   /usr/include/wchar.h \
+  /usr/include/wctype.h \
   /usr/include/x86_64-linux-gnu/asm/errno.h \
   /usr/include/x86_64-linux-gnu/bits/atomic_wide_counter.h \
   /usr/include/x86_64-linux-gnu/bits/byteswap.h \
@@ -781,6 +842,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/x86_64-linux-gnu/bits/waitflags.h \
   /usr/include/x86_64-linux-gnu/bits/waitstatus.h \
   /usr/include/x86_64-linux-gnu/bits/wchar.h \
+  /usr/include/x86_64-linux-gnu/bits/wctype-wchar.h \
   /usr/include/x86_64-linux-gnu/bits/wordsize.h \
   /usr/include/x86_64-linux-gnu/bits/xopen_lim.h \
   /usr/include/x86_64-linux-gnu/c++/13/bits/atomic_word.h \
@@ -788,18 +850,28 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/x86_64-linux-gnu/c++/13/bits/c++config.h \
   /usr/include/x86_64-linux-gnu/c++/13/bits/c++locale.h \
   /usr/include/x86_64-linux-gnu/c++/13/bits/cpu_defines.h \
+  /usr/include/x86_64-linux-gnu/c++/13/bits/ctype_base.h \
+  /usr/include/x86_64-linux-gnu/c++/13/bits/ctype_inline.h \
   /usr/include/x86_64-linux-gnu/c++/13/bits/error_constants.h \
   /usr/include/x86_64-linux-gnu/c++/13/bits/gthr-default.h \
   /usr/include/x86_64-linux-gnu/c++/13/bits/gthr.h \
+  /usr/include/x86_64-linux-gnu/c++/13/bits/messages_members.h \
   /usr/include/x86_64-linux-gnu/c++/13/bits/os_defines.h \
+  /usr/include/x86_64-linux-gnu/c++/13/bits/time_members.h \
   /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
   /usr/include/x86_64-linux-gnu/gnu/stubs.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QDateTime \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QDebug \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QFile \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QJsonArray \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QJsonDocument \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QJsonObject \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QMap \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QPoint \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QRect \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QString \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QStringList \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QTextStream \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QVariant \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QVector \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qalgorithms.h \
@@ -816,6 +888,8 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qbytearraylist.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qbytearrayview.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qcalendar.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qcborcommon.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qcborvalue.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qchar.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qcompare.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qcompare_impl.h \
@@ -828,6 +902,8 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qdatastream.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qdatetime.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qdebug.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qfile.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qfiledevice.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qflags.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qforeach.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qgenericatomic.h \
@@ -835,9 +911,14 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qglobalstatic.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qhash.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qhashfunctions.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qiodevice.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qiodevicebase.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qiterable.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qiterator.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qjsonarray.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qjsondocument.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qjsonobject.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qjsonvalue.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qline.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qlist.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qlocale.h \
@@ -858,6 +939,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qprocessordetection.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qrect.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qrefcount.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qregularexpression.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qscopedpointer.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qscopeguard.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qset.h \
@@ -884,7 +966,9 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qtextstream.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qtmetamacros.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qtypeinfo.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/qurl.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qutf8stringview.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/quuid.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qvariant.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qvarlengtharray.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qvector.h \
@@ -916,12 +1000,17 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/databa
   /usr/include/x86_64-linux-gnu/sys/select.h \
   /usr/include/x86_64-linux-gnu/sys/single_threaded.h \
   /usr/include/x86_64-linux-gnu/sys/types.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/emmintrin.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/float.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/limits.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/mm_malloc.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/mmintrin.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdarg.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdbool.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stddef.h \
   /usr/lib/gcc/x86_64-linux-gnu/13/include/stdint.h \
-  /usr/lib/gcc/x86_64-linux-gnu/13/include/syslimits.h
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/syslimits.h \
+  /usr/lib/gcc/x86_64-linux-gnu/13/include/xmmintrin.h
 
 CMakeFiles/ProtoboardAnalyzer.dir/src/main.cpp.o: src/main.cpp \
   src/database/DatabaseManager.h \
@@ -1242,6 +1331,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/main.cpp.o: src/main.cpp \
   /usr/include/x86_64-linux-gnu/c++/13/bits/os_defines.h \
   /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
   /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QMap \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QPoint \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QRect \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QString \
@@ -2261,7 +2351,9 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o: src/ui/MainWindow.cpp
   /usr/include/x86_64-linux-gnu/c++/13/bits/time_members.h \
   /usr/include/x86_64-linux-gnu/gnu/stubs-64.h \
   /usr/include/x86_64-linux-gnu/gnu/stubs.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QFileInfo \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QList \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QMap \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QObject \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QPoint \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QRect \
@@ -2373,6 +2465,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o: src/ui/MainWindow.cpp
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qvarlengtharray.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qvector.h \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/qversiontagging.h \
+  /usr/include/x86_64-linux-gnu/qt6/QtGui/QAction \
   /usr/include/x86_64-linux-gnu/qt6/QtGui/QImage \
   /usr/include/x86_64-linux-gnu/qt6/QtGui/QPixmap \
   /usr/include/x86_64-linux-gnu/qt6/QtGui/QResizeEvent \
@@ -2437,8 +2530,11 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o: src/ui/MainWindow.cpp
   /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QHeaderView \
   /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QInputDialog \
   /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QLabel \
+  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QLineEdit \
   /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QListWidget \
+  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QListWidgetItem \
   /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QMainWindow \
+  /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QMenu \
   /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QMenuBar \
   /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QMessageBox \
   /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QPlainTextEdit \
@@ -2848,6 +2944,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o: src/visio
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QDir \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QFile \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QFileInfo \
+  /usr/include/x86_64-linux-gnu/qt6/QtCore/QMap \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QPoint \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QRect \
   /usr/include/x86_64-linux-gnu/qt6/QtCore/QRegularExpression \
@@ -2984,11 +3081,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o: src/visio
   /usr/lib/gcc/x86_64-linux-gnu/13/include/xmmintrin.h
 
 
-/usr/include/x86_64-linux-gnu/qt6/QtCore/QTextStream:
-
 /usr/include/x86_64-linux-gnu/qt6/QtCore/QRegularExpression:
-
-/usr/include/x86_64-linux-gnu/qt6/QtCore/QFileInfo:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/QDir:
 
@@ -3014,31 +3107,13 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o: src/visio
 
 /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QMenuBar:
 
+/usr/include/x86_64-linux-gnu/qt6/QtWidgets/QMenu:
+
+/usr/include/x86_64-linux-gnu/qt6/QtWidgets/QListWidgetItem:
+
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qfileinfo.h:
 
-/usr/include/x86_64-linux-gnu/qt6/QtCore/qfiledevice.h:
-
-/usr/include/x86_64-linux-gnu/qt6/QtCore/qfile.h:
-
-/usr/include/x86_64-linux-gnu/c++/13/bits/time_members.h:
-
-/usr/include/c++/13/filesystem:
-
-/usr/include/c++/13/codecvt:
-
-/usr/include/c++/13/bits/quoted_string.h:
-
-/usr/include/c++/13/bits/locale_facets_nonio.tcc:
-
-/usr/include/c++/13/bits/locale_facets_nonio.h:
-
-/usr/include/c++/13/bits/fs_ops.h:
-
-/usr/include/c++/13/bits/fs_fwd.h:
-
-/usr/include/c++/13/bits/fs_dir.h:
-
-/usr/include/c++/13/bits/codecvt.h:
+/usr/include/x86_64-linux-gnu/qt6/QtCore/QFileInfo:
 
 src/ui/MainWindow.cpp:
 
@@ -3071,6 +3146,48 @@ src/ui/MainWindow.cpp:
 /usr/include/x86_64-linux-gnu/qt6/QtGui/QFontDatabase:
 
 src/ui/GridCalibrationDialog.cpp:
+
+/usr/include/x86_64-linux-gnu/qt6/QtWidgets/QFileDialog:
+
+/usr/include/x86_64-linux-gnu/qt6/QtWidgets/QApplication:
+
+/usr/include/x86_64-linux-gnu/qt6/QtGui/qinputmethod.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtGui/qguiapplication_platform.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qcoreapplication_platform.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qcoreapplication.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtSql/qsqlquery.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtSql/qsqlerror.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtSql/QSqlError:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qjsonvalue.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qjsondocument.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qjsonarray.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qfiledevice.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qfile.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qcborvalue.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qcborcommon.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/QVariant:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/QTextStream:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/QJsonObject:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/QJsonDocument:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/QDebug:
 
 /usr/include/x86_64-linux-gnu/bits/local_lim.h:
 
@@ -3140,6 +3257,8 @@ src/ui/GridCalibrationDialog.cpp:
 
 /usr/include/opencv4/opencv2/core/base.hpp:
 
+/usr/include/c++/13/codecvt:
+
 /usr/include/opencv4/opencv2/core.hpp:
 
 /usr/include/c++/13/bits/uses_allocator_args.h:
@@ -3191,6 +3310,8 @@ src/ui/GridCalibrationDialog.cpp:
 /usr/include/c++/13/bits/range_access.h:
 
 /usr/include/opencv4/opencv2/core/cvstd_wrapper.hpp:
+
+/usr/include/x86_64-linux-gnu/qt6/QtWidgets/QLineEdit:
 
 /usr/include/c++/13/bits/stl_construct.h:
 
@@ -3420,10 +3541,6 @@ ProtoboardAnalyzer_autogen/YPKJ5OE7LN/moc_GridCalibrationDialog.cpp:
 
 /usr/include/c++/13/cwchar:
 
-/usr/include/x86_64-linux-gnu/c++/13/bits/messages_members.h:
-
-/usr/include/x86_64-linux-gnu/sys/select.h:
-
 /usr/lib/gcc/x86_64-linux-gnu/13/include/stdarg.h:
 
 /usr/include/x86_64-linux-gnu/c++/13/bits/cpu_defines.h:
@@ -3464,6 +3581,8 @@ ProtoboardAnalyzer_autogen/mocs_compilation.cpp:
 
 /usr/include/x86_64-linux-gnu/asm/errno.h:
 
+/usr/include/x86_64-linux-gnu/qt6/QtCore/quuid.h:
+
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qeventpoint.h:
 
 /usr/include/c++/13/bits/stl_heap.h:
@@ -3474,15 +3593,17 @@ ProtoboardAnalyzer_autogen/mocs_compilation.cpp:
 
 /usr/include/c++/13/atomic:
 
-/usr/include/x86_64-linux-gnu/qt6/QtWidgets/QFileDialog:
-
-/usr/include/x86_64-linux-gnu/qt6/QtWidgets/QApplication:
-
 /usr/include/c++/13/bits/streambuf.tcc:
+
+src/main.cpp:
+
+/usr/include/c++/13/backward/binders.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qabstractitemview.h:
 
 /usr/include/c++/13/bits/stream_iterator.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qjsonobject.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/QFile:
 
@@ -3503,10 +3624,6 @@ ProtoboardAnalyzer_autogen/mocs_compilation.cpp:
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qpixmap.h:
 
 /usr/include/c++/13/stdlib.h:
-
-/usr/include/c++/13/backward/binders.h:
-
-src/main.cpp:
 
 /usr/include/opencv4/opencv2/core/matx.hpp:
 
@@ -3553,10 +3670,6 @@ src/main.cpp:
 /usr/include/c++/13/bits/locale_facets.tcc:
 
 /usr/include/c++/13/bits/string_view.tcc:
-
-/usr/include/libintl.h:
-
-/usr/include/x86_64-linux-gnu/bits/thread-shared-types.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qgenericatomic.h:
 
@@ -3642,10 +3755,6 @@ ProtoboardAnalyzer_autogen/include/ui_MainWindow.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qtguiexports.h:
 
-/usr/include/c++/13/locale:
-
-/usr/include/c++/13/bits/stl_map.h:
-
 /usr/include/opencv4/opencv2/imgproc/segmentation.hpp:
 
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qtextoption.h:
@@ -3660,9 +3769,15 @@ ProtoboardAnalyzer_autogen/include/ui_MainWindow.h:
 
 /usr/include/c++/13/bits/stl_vector.h:
 
+/usr/include/c++/13/bits/codecvt.h:
+
 /usr/include/c++/13/bits/unique_ptr.h:
 
 /usr/include/x86_64-linux-gnu/bits/types/mbstate_t.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qcalendar.h:
+
+/usr/include/c++/13/tr1/beta_function.tcc:
 
 /usr/include/c++/13/bits/stl_function.h:
 
@@ -3696,6 +3811,10 @@ src/models/Types.h:
 
 /usr/include/x86_64-linux-gnu/bits/pthreadtypes.h:
 
+/usr/include/x86_64-linux-gnu/qt6/QtGui/qguiapplication.h:
+
+/usr/include/x86_64-linux-gnu/bits/sched.h:
+
 /usr/include/opencv4/opencv2/core/hal/interface.h:
 
 /usr/include/x86_64-linux-gnu/bits/time.h:
@@ -3709,6 +3828,10 @@ src/models/Types.h:
 /usr/include/x86_64-linux-gnu/bits/select.h:
 
 /usr/include/x86_64-linux-gnu/c++/13/bits/gthr-default.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/QDateTime:
+
+/usr/include/x86_64-linux-gnu/qt6/QtSql/qtsqlglobal.h:
 
 /usr/include/c++/13/bits/locale_conv.h:
 
@@ -3746,6 +3869,10 @@ src/models/Types.h:
 
 /usr/include/x86_64-linux-gnu/bits/types/clock_t.h:
 
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qdatetime.h:
+
+/usr/lib/gcc/x86_64-linux-gnu/13/include/syslimits.h:
+
 /usr/include/x86_64-linux-gnu/bits/types/struct___jmp_buf_tag.h:
 
 /usr/include/c++/13/bits/list.tcc:
@@ -3777,8 +3904,6 @@ src/models/Types.h:
 /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qabstractscrollarea.h:
 
 /usr/include/x86_64-linux-gnu/bits/waitflags.h:
-
-/usr/include/x86_64-linux-gnu/qt6/QtCore/QDebug:
 
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qrgba64.h:
 
@@ -3820,8 +3945,6 @@ src/models/Types.h:
 
 /usr/include/x86_64-linux-gnu/c++/13/bits/error_constants.h:
 
-/usr/include/x86_64-linux-gnu/qt6/QtGui/qinputmethod.h:
-
 /usr/include/c++/13/cstring:
 
 /usr/include/x86_64-linux-gnu/c++/13/bits/gthr.h:
@@ -3843,6 +3966,10 @@ src/models/Types.h:
 /usr/include/x86_64-linux-gnu/c++/13/bits/os_defines.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/QList:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/QMap:
+
+/usr/include/x86_64-linux-gnu/sys/types.h:
 
 /usr/include/c++/13/iomanip:
 
@@ -3920,6 +4047,10 @@ src/models/Types.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qcompilerdetection.h:
 
+/usr/include/x86_64-linux-gnu/qt6/QtSql/QSqlQuery:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/qsharedpointer_impl.h:
+
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qcontainerfwd.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qslider.h:
@@ -3944,11 +4075,11 @@ src/models/Types.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qforeach.h:
 
+/usr/include/c++/13/bits/fs_ops.h:
+
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qglobal.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qhash.h:
-
-/usr/include/x86_64-linux-gnu/qt6/QtSql/qsqlquery.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtWidgets/QInputDialog:
 
@@ -3973,6 +4104,8 @@ src/models/Types.h:
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qmargins.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qmath.h:
+
+/usr/include/x86_64-linux-gnu/qt6/QtCore/QJsonArray:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qobjectdefs.h:
 
@@ -4028,6 +4161,10 @@ src/ui/GridCalibrationDialog.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qstringconverter_base.h:
 
+/usr/include/c++/13/bits/stl_map.h:
+
+/usr/include/c++/13/locale:
+
 /usr/include/x86_64-linux-gnu/qt6/QtCore/qstringliteral.h:
 
 /usr/lib/gcc/x86_64-linux-gnu/13/include/xmmintrin.h:
@@ -4082,6 +4219,8 @@ src/ui/GridCalibrationDialog.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qglyphrun.h:
 
+/usr/include/c++/13/bits/quoted_string.h:
+
 /usr/include/opencv4/opencv2/core/check.hpp:
 
 /usr/include/x86_64-linux-gnu/bits/types/__sigset_t.h:
@@ -4104,6 +4243,8 @@ src/ui/GridCalibrationDialog.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qrawfont.h:
 
+/usr/include/x86_64-linux-gnu/qt6/QtGui/QAction:
+
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qtextcursor.h:
 
 /usr/include/c++/13/bits/unordered_map.h:
@@ -4114,13 +4255,13 @@ src/ui/GridCalibrationDialog.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qtextlayout.h:
 
+/usr/include/x86_64-linux-gnu/bits/thread-shared-types.h:
+
+/usr/include/libintl.h:
+
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qtguiglobal.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qstyle.h:
-
-/usr/include/c++/13/bits/fs_path.h:
-
-/usr/include/x86_64-linux-gnu/qt6/QtGui/qvector2d.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtGui/qvectornd.h:
 
@@ -4148,8 +4289,6 @@ src/ui/GridCalibrationDialog.h:
 
 /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qtablewidget.h:
 
-/usr/include/x86_64-linux-gnu/qt6/QtSql/qsqlerror.h:
-
 /usr/include/x86_64-linux-gnu/qt6/QtWidgets/qtabwidget.h:
 
 /usr/include/c++/13/bits/exception_defines.h:
@@ -4160,8 +4299,6 @@ src/ui/GridCalibrationDialog.h:
 
 /usr/include/x86_64-linux-gnu/sys/single_threaded.h:
 
-/usr/include/x86_64-linux-gnu/sys/types.h:
-
 /usr/include/c++/13/algorithm:
 
 /usr/lib/gcc/x86_64-linux-gnu/13/include/mm_malloc.h:
@@ -4170,32 +4307,22 @@ src/ui/GridCalibrationDialog.h:
 
 src/database/DatabaseManager.cpp:
 
-/usr/include/x86_64-linux-gnu/qt6/QtSql/qtsqlglobal.h:
+/usr/include/c++/13/bits/fs_dir.h:
 
-/usr/include/x86_64-linux-gnu/qt6/QtCore/QDateTime:
+/usr/include/c++/13/bits/fs_fwd.h:
 
-/usr/include/x86_64-linux-gnu/qt6/QtCore/QVariant:
+/usr/include/x86_64-linux-gnu/qt6/QtGui/qvector2d.h:
 
-/usr/include/c++/13/tr1/beta_function.tcc:
+/usr/include/c++/13/bits/fs_path.h:
 
-/usr/include/x86_64-linux-gnu/qt6/QtCore/qcalendar.h:
+/usr/include/c++/13/bits/locale_facets_nonio.h:
 
-/usr/lib/gcc/x86_64-linux-gnu/13/include/syslimits.h:
+/usr/include/c++/13/bits/locale_facets_nonio.tcc:
 
-/usr/include/x86_64-linux-gnu/qt6/QtCore/qdatetime.h:
+/usr/include/c++/13/filesystem:
 
-/usr/include/x86_64-linux-gnu/qt6/QtSql/QSqlError:
+/usr/include/x86_64-linux-gnu/sys/select.h:
 
-/usr/include/x86_64-linux-gnu/qt6/QtCore/qsharedpointer_impl.h:
+/usr/include/x86_64-linux-gnu/c++/13/bits/messages_members.h:
 
-/usr/include/x86_64-linux-gnu/qt6/QtSql/QSqlQuery:
-
-/usr/include/x86_64-linux-gnu/qt6/QtCore/qcoreapplication.h:
-
-/usr/include/x86_64-linux-gnu/qt6/QtCore/qcoreapplication_platform.h:
-
-/usr/include/x86_64-linux-gnu/bits/sched.h:
-
-/usr/include/x86_64-linux-gnu/qt6/QtGui/qguiapplication.h:
-
-/usr/include/x86_64-linux-gnu/qt6/QtGui/qguiapplication_platform.h:
+/usr/include/x86_64-linux-gnu/c++/13/bits/time_members.h:

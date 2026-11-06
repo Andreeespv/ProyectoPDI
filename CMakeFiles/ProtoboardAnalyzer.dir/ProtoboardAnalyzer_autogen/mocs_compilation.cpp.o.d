@@ -470,6 +470,8 @@ CMakeFiles/ProtoboardAnalyzer.dir/ProtoboardAnalyzer_autogen/mocs_compilation.cp
  /C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/YPKJ5OE7LN/moc_MainWindow.cpp \
  /C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/YPKJ5OE7LN/../../src/ui/MainWindow.h \
  /C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.h \
+ /usr/include/x86_64-linux-gnu/qt6/QtCore/QMap \
+ /usr/include/x86_64-linux-gnu/qt6/QtCore/qmap.h \
  /usr/include/x86_64-linux-gnu/qt6/QtSql/QSqlDatabase \
  /usr/include/x86_64-linux-gnu/qt6/QtSql/qsqldatabase.h \
  /usr/include/x86_64-linux-gnu/qt6/QtSql/qtsqlglobal.h \

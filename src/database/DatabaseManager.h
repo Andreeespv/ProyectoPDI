@@ -1,6 +1,7 @@
 #pragma once
 
 #include "models/Types.h"
+#include <QMap>
 #include <QSqlDatabase>
 #include <QString>
 #include <QVector>
@@ -9,7 +10,7 @@ namespace pdi {
 
 /**
  * @brief Gestiona la persistencia en SQLite para Cajas, Fotos de Protoboard,
- *        Componentes detectados y Conexiones.
+ *        Componentes detectados, Conexiones, Consultas de Topología y Exportación.
  */
 class DatabaseManager {
 public:
@@ -23,10 +24,12 @@ public:
     // Gestión de Cajas (Boxes)
     int createBox(const QString& name, const QString& description);
     QVector<BoxRecord> getAllBoxes() const;
+    BoxRecord getBoxById(int boxId) const;
 
     // Gestión de Fotos de Protoboard vinculadas a una Caja
     int addBoardPhoto(int boxId, const QString& imagePath, const QString& notes = QString());
     QVector<BoardPhotoRecord> getPhotosByBox(int boxId) const;
+    BoardPhotoRecord getPhotoById(int photoId) const;
 
     // Gestión de Componentes detectados en una Foto y Caja
     int addComponent(const ComponentRecord& comp);
@@ -37,6 +40,17 @@ public:
     // Gestión de Conexiones detectadas en una Foto
     int addConnection(const ConnectionRecord& conn);
     QVector<ConnectionRecord> getConnectionsByPhoto(int photoId) const;
+
+    // Consultas Avanzadas y Topología de Nodos
+    QVector<ComponentRecord> queryComponents(const ComponentQueryFilter& filter) const;
+    QVector<ComponentRecord> getComponentsByNode(int photoId, const QString& nodeOrPin) const;
+    QVector<NodeTopologyRecord> getNodeTopologyByPhoto(int photoId) const;
+    QMap<QString, int> getComponentSummaryByBox(int boxId) const;
+
+    // Exportación de Reportes y Topología (JSON, CSV, Netlist SPICE)
+    bool exportPhotoReportToJson(int photoId, const QString& filePath) const;
+    bool exportPhotoReportToCsv(int photoId, const QString& filePath) const;
+    bool exportPhotoNetlistToSpice(int photoId, const QString& filePath) const;
 
 private:
     bool createTables();

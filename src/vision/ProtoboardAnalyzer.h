@@ -67,9 +67,20 @@ public:
     static QString mapPointToGridPin(int x, int y, int imgW, int imgH);
 
     /**
-     * @brief Extrae la columna e identificador de bloque eléctrico de un pin (ej. "C11" -> "TOP_11").
+     * @brief Extrae la columna e identificador de bloque eléctrico de un pin (ej. "C11" -> "TOP_COL_11").
      */
     static QString electricalNodeKey(const QString& pin);
+
+    /**
+     * @brief Devuelve una descripción legible para una clave de nodo eléctrico (ej. "TOP_COL_11" -> "Pista Sup. Col 11 [A11..E11]").
+     */
+    static QString describeElectricalNode(const QString& nodeKey);
+
+    /**
+     * @brief Construye la topología de nodos eléctricos a partir de la lista de componentes detectados,
+     *        agrupando terminales por pista/bus, calculando el grado de cada nodo y verificando cortocircuitos.
+     */
+    static QVector<NodeTopologyRecord> buildNodeTopology(const QVector<ComponentRecord>& components);
 
     QImage getAnnotatedQImage() const;
     QImage getOriginalQImage() const;

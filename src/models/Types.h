@@ -58,6 +58,42 @@ struct ConnectionRecord {
 };
 
 /**
+ * @brief Referencia a un terminal específico de un componente conectado a un nodo eléctrico.
+ */
+struct NodeTerminalRef {
+    int componentId = -1;
+    QString componentLabel; // Ej: "R1 (Resistor)"
+    QString componentType;  // Ej: "Resistor"
+    QString pinName;        // Pin físico donde inserta (ej. "C11", "E11")
+    QString terminalSide;   // "PinA" o "PinB"
+};
+
+/**
+ * @brief Representa la topología de un nodo eléctrico (pista vertical de 5 pines o bus de alimentación).
+ */
+struct NodeTopologyRecord {
+    QString nodeKey;                     // Clave canónica: ej. "TOP_COL_11", "BOT_COL_19", "BUS+ (Sup)"
+    QString displayName;                 // Nombre legible: ej. "Pista Sup. Col 11 [A11..E11]"
+    bool isPowerBus = false;             // true si pertenece a un riel VCC/GND
+    bool hasShortCircuitWarning = false; // true si un mismo componente tiene ambos pines en el mismo nodo
+    int degree = 0;                      // Número de terminales de componentes conectados a este nodo
+    QStringList occupiedPins;            // Lista de agujeros ocupados en este nodo (ej. {"C11", "E11"})
+    QStringList connectedLabels;         // Etiquetas de componentes que convergen en este nodo
+    QVector<NodeTerminalRef> terminals;  // Detalle de cada terminal conectado al nodo
+};
+
+/**
+ * @brief Criterios de filtrado para consultas avanzadas de componentes y nodos en SQLite.
+ */
+struct ComponentQueryFilter {
+    int boxId = -1;              // -1 = cualquier caja
+    int photoId = -1;            // -1 = cualquier foto
+    QString typeSubstring;       // Filtro por tipo (ej. "Resistor", "LED")
+    QString nodeOrPinFilter;     // Filtro por pin o nodo eléctrico (ej. "C11", "TOP_COL_11", "11")
+    double minConfidence = 0.0;  // Confianza mínima [0.0 .. 1.0]
+};
+
+/**
  * @brief Elemento de muestra perteneciente al dataset local exportado de Roboflow.
  */
 struct RoboflowSampleItem {
@@ -76,6 +112,7 @@ struct AnalysisResult {
     QString summaryMessage;
     QVector<ComponentRecord> detectedComponents;
     QVector<ConnectionRecord> detectedConnections;
+    QVector<NodeTopologyRecord> nodeTopologies;
 };
 
 /**

@@ -2,9 +2,12 @@
 #include "ui/GridCalibrationDialog.h"
 #include "ui_MainWindow.h"
 
+#include <QApplication>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QListWidgetItem>
 #include <QMessageBox>
 #include <QPixmap>
 #include <QResizeEvent>
@@ -30,7 +33,7 @@ MainWindow::MainWindow(QWidget* parent)
         statusBar()->showMessage("SQLite conectado (protoboard_data.db) | Dataset Roboflow YOLOv8 activo.");
     }
 
-    // Conectar señales de la interfaz
+    // Conectar señales principales de gestión y análisis
     connect(ui->btnNewBox, &QPushButton::clicked, this, &MainWindow::onCreateNewBox);
     connect(ui->comboBoxes, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onBoxSelectionChanged);
@@ -41,6 +44,25 @@ MainWindow::MainWindow(QWidget* parent)
     connect(ui->btnAnalyze, &QPushButton::clicked, this, &MainWindow::onAnalyzeBoard);
     connect(ui->listPhotos, &QListWidget::itemSelectionChanged, this, &MainWindow::onPhotoHistorySelected);
 
+    // Conectar señales de Consultas y Topología de Nodos
+    connect(ui->comboTypeFilter, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onQueryFilterChanged);
+    connect(ui->lineEditNodeQuery, &QLineEdit::textChanged,
+            this, &MainWindow::onQueryFilterChanged);
+    connect(ui->btnClearQuery, &QPushButton::clicked,
+            this, &MainWindow::onClearQueryFilter);
+    connect(ui->listConnections, &QListWidget::itemDoubleClicked,
+            this, &MainWindow::onTopologyItemDoubleClicked);
+
+    // Enlazado de acciones de Exportación desde GUI (Botón directo + Menú Archivo)
+    connect(ui->btnExport, &QPushButton::clicked, this, &MainWindow::onExportReportDialog);
+    connect(ui->actionExportReport, &QAction::triggered, this, &MainWindow::onExportReportDialog);
+    connect(ui->actionExportCsv, &QAction::triggered, this, &MainWindow::onExportCsv);
+    connect(ui->actionExportJson, &QAction::triggered, this, &MainWindow::onExportJson);
+    connect(ui->actionExportSpice, &QAction::triggered, this, &MainWindow::onExportSpice);
+    connect(ui->actionExit, &QAction::triggered, qApp, &QApplication::quit);
+
+    refreshTypeFilterCombo();
     refreshBoxesCombo();
     refreshRoboflowSamplesCombo();
 }
@@ -64,6 +86,18 @@ int MainWindow::currentBoxId() const
         return -1;
     }
     return ui->comboBoxes->currentData().toInt();
+}
+
+void MainWindow::refreshTypeFilterCombo()
+{
+    ui->comboTypeFilter->blockSignals(true);
+    ui->comboTypeFilter->clear();
+    ui->comboTypeFilter->addItem("Todos los tipos", "");
+    const QStringList classes = m_analyzer.getRoboflowClassNames();
+    for (const QString& cls : classes) {
+        ui->comboTypeFilter->addItem(cls, cls);
+    }
+    ui->comboTypeFilter->blockSignals(false);
 }
 
 void MainWindow::refreshBoxesCombo()
@@ -151,6 +185,7 @@ void MainWindow::onCreateNewBox()
 void MainWindow::onBoxSelectionChanged(int index)
 {
     Q_UNUSED(index);
+    m_currentPhotoId = -1;
     refreshPhotosForCurrentBox();
     ui->tableComponents->setRowCount(0);
     ui->listConnections->clear();
@@ -168,6 +203,7 @@ void MainWindow::onRoboflowSampleSelected(int index)
 
     if (m_analyzer.loadImage(filePath)) {
         m_currentImagePath = filePath;
+        m_currentPhotoId = -1;
         updateCanvasImage(m_analyzer.getOriginalQImage());
         if (m_calibrationTab) {
             m_calibrationTab->refreshCalibration();
@@ -195,6 +231,7 @@ void MainWindow::onLoadPhoto()
     }
 
     m_currentImagePath = filePath;
+    m_currentPhotoId = -1;
     updateCanvasImage(m_analyzer.getOriginalQImage());
     if (m_calibrationTab) {
         m_calibrationTab->refreshCalibration();
@@ -206,6 +243,7 @@ void MainWindow::onGenerateDemoBoard()
 {
     m_analyzer.generateDemoBoard();
     m_currentImagePath = "DEMO_SYNTHETIC_BOARD";
+    m_currentPhotoId = -1;
     updateCanvasImage(m_analyzer.getOriginalQImage());
     if (m_calibrationTab) {
         m_calibrationTab->refreshCalibration();
@@ -249,9 +287,10 @@ void MainWindow::onAnalyzeBoard()
         m_db.addConnection(conn);
     }
 
+    m_currentPhotoId = photoId;
     updateCanvasImage(m_analyzer.getAnnotatedQImage());
     refreshPhotosForCurrentBox();
-    populateAnalysisTables(result.detectedComponents, result.detectedConnections);
+    onQueryFilterChanged();
 
     if (m_calibrationTab) {
         m_calibrationTab->refreshCalibration();
@@ -269,6 +308,7 @@ void MainWindow::onPhotoHistorySelected()
 
     int photoId = items.first()->data(Qt::UserRole).toInt();
     QString path = items.first()->data(Qt::UserRole + 1).toString();
+    m_currentPhotoId = photoId;
 
     if (path == "DEMO_SYNTHETIC_BOARD") {
         m_analyzer.generateDemoBoard();
@@ -283,36 +323,209 @@ void MainWindow::onPhotoHistorySelected()
         m_calibrationTab->refreshCalibration();
     }
 
-    const auto comps = m_db.getComponentsByPhoto(photoId);
-    const auto conns = m_db.getConnectionsByPhoto(photoId);
-    populateAnalysisTables(comps, conns);
+    onQueryFilterChanged();
+}
+
+void MainWindow::onQueryFilterChanged()
+{
+    if (m_currentPhotoId <= 0) {
+        return;
+    }
+
+    pdi::ComponentQueryFilter filter;
+    filter.boxId = currentBoxId();
+    filter.photoId = m_currentPhotoId;
+    filter.typeSubstring = ui->comboTypeFilter->currentData().toString();
+    filter.nodeOrPinFilter = ui->lineEditNodeQuery->text().trimmed();
+
+    const QVector<pdi::ComponentRecord> filteredComps = m_db.queryComponents(filter);
+    const QVector<pdi::ConnectionRecord> allConns = m_db.getConnectionsByPhoto(m_currentPhotoId);
+    const QVector<pdi::NodeTopologyRecord> topologies = pdi::ProtoboardAnalyzer::buildNodeTopology(filteredComps);
+
+    populateAnalysisTables(filteredComps, allConns, topologies);
+}
+
+void MainWindow::onClearQueryFilter()
+{
+    ui->comboTypeFilter->blockSignals(true);
+    ui->lineEditNodeQuery->blockSignals(true);
+    ui->comboTypeFilter->setCurrentIndex(0);
+    ui->lineEditNodeQuery->clear();
+    ui->comboTypeFilter->blockSignals(false);
+    ui->lineEditNodeQuery->blockSignals(false);
+
+    onQueryFilterChanged();
+}
+
+void MainWindow::onTopologyItemDoubleClicked(QListWidgetItem* item)
+{
+    if (!item) {
+        return;
+    }
+    QString nodeKey = item->data(Qt::UserRole).toString();
+    if (!nodeKey.isEmpty()) {
+        ui->lineEditNodeQuery->setText(nodeKey);
+        statusBar()->showMessage("Filtrando componentes conectados al nodo eléctrico: " + nodeKey);
+    }
 }
 
 void MainWindow::populateAnalysisTables(const QVector<pdi::ComponentRecord>& components,
-                                        const QVector<pdi::ConnectionRecord>& connections)
+                                        const QVector<pdi::ConnectionRecord>& connections,
+                                        const QVector<pdi::NodeTopologyRecord>& topologies)
 {
     ui->tableComponents->setRowCount(components.size());
     for (int row = 0; row < components.size(); ++row) {
         const auto& c = components[row];
         ui->tableComponents->setItem(row, 0, new QTableWidgetItem(c.label));
         ui->tableComponents->setItem(row, 1, new QTableWidgetItem(c.type));
-        ui->tableComponents->setItem(row, 2, new QTableWidgetItem(c.pinA));
-        ui->tableComponents->setItem(row, 3, new QTableWidgetItem(c.pinB));
+        ui->tableComponents->setItem(row, 2, new QTableWidgetItem(
+            QString("%1 (%2)").arg(c.pinA, pdi::ProtoboardAnalyzer::electricalNodeKey(c.pinA))
+        ));
+        ui->tableComponents->setItem(row, 3, new QTableWidgetItem(
+            QString("%1 (%2)").arg(c.pinB, pdi::ProtoboardAnalyzer::electricalNodeKey(c.pinB))
+        ));
         ui->tableComponents->setItem(row, 4, new QTableWidgetItem(
             QString::number(c.confidence * 100.0, 'f', 1) + "%"
         ));
     }
 
     ui->listConnections->clear();
+
+    // 1. Mostrar Topología de Nodos Eléctricos (grado, pines ocupados y componentes)
+    if (!topologies.isEmpty()) {
+        auto* headerNodes = new QListWidgetItem(
+            QString("=== TOPOLOGÍA DE NODOS (%1 nodos activos) ===").arg(topologies.size())
+        );
+        headerNodes->setForeground(QColor("#1565c0"));
+        ui->listConnections->addItem(headerNodes);
+
+        for (const auto& node : topologies) {
+            QString statusTag = node.hasShortCircuitWarning
+                                    ? "[ALERTA CORTO]"
+                                    : (node.degree >= 2 ? "[NODO INTERCONEXIÓN]" : "[TERMINAL LIBRE]");
+            QString text = QString("%1 %2 | Grado: %3 | Pines: [%4] -> %5")
+                               .arg(statusTag,
+                                    node.nodeKey,
+                                    QString::number(node.degree),
+                                    node.occupiedPins.join(", "),
+                                    node.connectedLabels.join(" <-> "));
+            auto* item = new QListWidgetItem(text);
+            item->setData(Qt::UserRole, node.nodeKey);
+            if (node.hasShortCircuitWarning) {
+                item->setForeground(QColor("#c62828"));
+            } else if (node.degree >= 2) {
+                item->setForeground(QColor("#2e7d32"));
+            }
+            ui->listConnections->addItem(item);
+        }
+    }
+
+    // 2. Mostrar Conexiones Directas entre Pares de Componentes
+    auto* headerConns = new QListWidgetItem("=== CONEXIONES ENTRE COMPONENTES ===");
+    headerConns->setForeground(QColor("#1565c0"));
+    ui->listConnections->addItem(headerConns);
+
     if (connections.isEmpty()) {
         ui->listConnections->addItem("Sin conexiones directas detectadas entre componentes.");
     } else {
         for (const auto& conn : connections) {
-            ui->listConnections->addItem(
-                QString("[OK] %1").arg(conn.nodeName)
-            );
+            ui->listConnections->addItem(QString("[OK] %1").arg(conn.nodeName));
         }
     }
+}
+
+int MainWindow::ensureActivePhotoAnalyzed()
+{
+    if (m_currentPhotoId > 0) {
+        return m_currentPhotoId;
+    }
+    if (m_analyzer.hasImage() && currentBoxId() > 0) {
+        onAnalyzeBoard();
+        return m_currentPhotoId;
+    }
+    return -1;
+}
+
+void MainWindow::onExportReportDialog()
+{
+    performExportWithFilter(
+        "json",
+        "Reporte JSON (*.json);;Tabla CSV para Excel (*.csv);;Netlist SPICE (*.cir *.net)"
+    );
+}
+
+void MainWindow::onExportCsv()
+{
+    performExportWithFilter("csv", "Tabla CSV para Excel (*.csv)");
+}
+
+void MainWindow::onExportJson()
+{
+    performExportWithFilter("json", "Reporte JSON (*.json)");
+}
+
+void MainWindow::onExportSpice()
+{
+    performExportWithFilter("cir", "Netlist SPICE (*.cir *.net)");
+}
+
+void MainWindow::performExportWithFilter(const QString& defaultExt, const QString& fileFilter)
+{
+    int photoId = ensureActivePhotoAnalyzed();
+    if (photoId <= 0) {
+        QMessageBox::warning(this, "Exportación",
+                             "Primero analiza una protoboard o selecciona una foto del historial.");
+        return;
+    }
+
+    QString defaultFileName = QString("reporte_protoboard_foto_%1.%2").arg(photoId).arg(defaultExt);
+    QString selectedFilter;
+    QString filePath = QFileDialog::getSaveFileName(
+        this,
+        "Exportar Topología de Nodos y Componentes",
+        defaultFileName,
+        fileFilter,
+        &selectedFilter
+    );
+
+    if (filePath.isEmpty()) {
+        return;
+    }
+
+    QString ext = QFileInfo(filePath).suffix().toLower();
+    if (ext.isEmpty()) {
+        if (selectedFilter.contains("csv", Qt::CaseInsensitive)) {
+            ext = "csv";
+        } else if (selectedFilter.contains("cir", Qt::CaseInsensitive) ||
+                   selectedFilter.contains("spice", Qt::CaseInsensitive)) {
+            ext = "cir";
+        } else {
+            ext = defaultExt;
+        }
+        filePath += "." + ext;
+    }
+
+    bool ok = false;
+    if (ext == "csv") {
+        ok = m_db.exportPhotoReportToCsv(photoId, filePath);
+    } else if (ext == "cir" || ext == "net" || ext == "spice") {
+        ok = m_db.exportPhotoNetlistToSpice(photoId, filePath);
+    } else {
+        ok = m_db.exportPhotoReportToJson(photoId, filePath);
+    }
+
+    if (!ok) {
+        QMessageBox::critical(this, "Error de Exportación",
+                              "No se pudo exportar el archivo:\n" + m_db.lastError());
+        return;
+    }
+
+    statusBar()->showMessage("Reporte y topología exportados correctamente en: " + filePath);
+    QMessageBox::information(
+        this,
+        "Exportación Completada",
+        QString("El reporte y la topología de nodos se han exportado con éxito en:\n%1").arg(filePath)
+    );
 }
 
 void MainWindow::updateCanvasImage(const QImage& img)

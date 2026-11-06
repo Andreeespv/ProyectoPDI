@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QMap>
 #include <QRegularExpression>
 #include <QTextStream>
 #include <algorithm>
@@ -422,16 +423,105 @@ QString ProtoboardAnalyzer::mapPointToGridPin(int x, int y, int imgW, int imgH)
 
 QString ProtoboardAnalyzer::electricalNodeKey(const QString& pin)
 {
-    if (pin.startsWith("BUS")) {
-        return pin;
+    QString trimmed = pin.trimmed();
+    if (trimmed.isEmpty()) {
+        return QString();
     }
-    if (pin.size() < 2) {
-        return pin;
+    if (trimmed.startsWith("BUS", Qt::CaseInsensitive) ||
+        trimmed.startsWith("TOP_COL_", Qt::CaseInsensitive) ||
+        trimmed.startsWith("BOT_COL_", Qt::CaseInsensitive)) {
+        return trimmed.toUpper();
     }
-    QChar rowLetter = pin[0].toUpper();
-    QString colNumber = pin.mid(1);
+    if (trimmed.size() < 2) {
+        return trimmed.toUpper();
+    }
+    QChar rowLetter = trimmed[0].toUpper();
+    QString colNumber = trimmed.mid(1);
     bool isTopHalf = (rowLetter >= 'A' && rowLetter <= 'E');
     return QString("%1_COL_%2").arg(isTopHalf ? "TOP" : "BOT", colNumber);
+}
+
+QString ProtoboardAnalyzer::describeElectricalNode(const QString& nodeKey)
+{
+    if (nodeKey.startsWith("BUS+", Qt::CaseInsensitive)) {
+        return QString("Riel de Alimentación Positivo (%1)").arg(nodeKey);
+    }
+    if (nodeKey.startsWith("BUS-", Qt::CaseInsensitive)) {
+        return QString("Riel de Tierra / GND (%1)").arg(nodeKey);
+    }
+    if (nodeKey.startsWith("TOP_COL_")) {
+        QString col = nodeKey.mid(8);
+        return QString("Pista Sup. Columna %1 [A%1..E%1]").arg(col);
+    }
+    if (nodeKey.startsWith("BOT_COL_")) {
+        QString col = nodeKey.mid(8);
+        return QString("Pista Inf. Columna %1 [F%1..J%1]").arg(col);
+    }
+    return nodeKey;
+}
+
+QVector<NodeTopologyRecord> ProtoboardAnalyzer::buildNodeTopology(const QVector<ComponentRecord>& components)
+{
+    QMap<QString, NodeTopologyRecord> nodeMap;
+
+    auto registerTerminal = [&](const ComponentRecord& comp, int fallbackIdx,
+                                const QString& pin, const QString& side) {
+        QString cleanPin = pin.trimmed();
+        if (cleanPin.isEmpty()) {
+            return;
+        }
+        QString key = electricalNodeKey(cleanPin);
+        if (key.isEmpty()) {
+            return;
+        }
+
+        NodeTopologyRecord& node = nodeMap[key];
+        if (node.nodeKey.isEmpty()) {
+            node.nodeKey = key;
+            node.displayName = describeElectricalNode(key);
+            node.isPowerBus = key.startsWith("BUS", Qt::CaseInsensitive);
+        }
+
+        NodeTerminalRef term;
+        term.componentId = (comp.id > 0) ? comp.id : fallbackIdx;
+        term.componentLabel = comp.label;
+        term.componentType = comp.type;
+        term.pinName = cleanPin;
+        term.terminalSide = side;
+
+        node.terminals.append(term);
+        node.degree = node.terminals.size();
+
+        if (!node.occupiedPins.contains(cleanPin)) {
+            node.occupiedPins.append(cleanPin);
+        }
+        if (!node.connectedLabels.contains(comp.label)) {
+            node.connectedLabels.append(comp.label);
+        }
+    };
+
+    for (int i = 0; i < components.size(); ++i) {
+        const auto& comp = components[i];
+        int fallbackId = i + 1;
+        registerTerminal(comp, fallbackId, comp.pinA, "PinA");
+        registerTerminal(comp, fallbackId, comp.pinB, "PinB");
+
+        // Verificar si ambos terminales del mismo componente caen en el mismo nodo eléctrico (cortocircuito)
+        QString keyA = electricalNodeKey(comp.pinA);
+        QString keyB = electricalNodeKey(comp.pinB);
+        if (!keyA.isEmpty() && keyA == keyB && nodeMap.contains(keyA)) {
+            nodeMap[keyA].hasShortCircuitWarning = true;
+        }
+    }
+
+    QVector<NodeTopologyRecord> list = nodeMap.values().toVector();
+    std::sort(list.begin(), list.end(), [](const NodeTopologyRecord& a, const NodeTopologyRecord& b) {
+        if (a.degree != b.degree) {
+            return a.degree > b.degree; // Primero los nodos con mayor interconexión
+        }
+        return a.nodeKey < b.nodeKey;
+    });
+    return list;
 }
 
 bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile, int boxId, int photoId,
@@ -532,6 +622,8 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
 
 void ProtoboardAnalyzer::buildConnectionsFromPins(int photoId, AnalysisResult& result) const
 {
+    result.nodeTopologies = buildNodeTopology(result.detectedComponents);
+
     for (int i = 0; i < result.detectedComponents.size(); ++i) {
         for (int j = i + 1; j < result.detectedComponents.size(); ++j) {
             const auto& c1 = result.detectedComponents[i];

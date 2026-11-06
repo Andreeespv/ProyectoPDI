@@ -1,10 +1,16 @@
 #include "database/DatabaseManager.h"
+#include "vision/ProtoboardAnalyzer.h"
 
-#include <QSqlError>
-#include <QSqlQuery>
-#include <QVariant>
 #include <QDateTime>
 #include <QDebug>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTextStream>
+#include <QVariant>
 
 namespace pdi {
 
@@ -180,6 +186,22 @@ QVector<BoxRecord> DatabaseManager::getAllBoxes() const
     return list;
 }
 
+BoxRecord DatabaseManager::getBoxById(int boxId) const
+{
+    BoxRecord rec;
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    QSqlQuery query(db);
+    query.prepare("SELECT id, name, description, created_at FROM boxes WHERE id = :id");
+    query.bindValue(":id", boxId);
+    if (query.exec() && query.next()) {
+        rec.id = query.value(0).toInt();
+        rec.name = query.value(1).toString();
+        rec.description = query.value(2).toString();
+        rec.createdAt = query.value(3).toString();
+    }
+    return rec;
+}
+
 int DatabaseManager::addBoardPhoto(int boxId, const QString& imagePath, const QString& notes)
 {
     QSqlDatabase db = QSqlDatabase::database(m_connectionName);
@@ -219,6 +241,23 @@ QVector<BoardPhotoRecord> DatabaseManager::getPhotosByBox(int boxId) const
         }
     }
     return list;
+}
+
+BoardPhotoRecord DatabaseManager::getPhotoById(int photoId) const
+{
+    BoardPhotoRecord rec;
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    QSqlQuery query(db);
+    query.prepare("SELECT id, box_id, image_path, captured_at, notes FROM board_photos WHERE id = :id");
+    query.bindValue(":id", photoId);
+    if (query.exec() && query.next()) {
+        rec.id = query.value(0).toInt();
+        rec.boxId = query.value(1).toInt();
+        rec.imagePath = query.value(2).toString();
+        rec.capturedAt = query.value(3).toString();
+        rec.notes = query.value(4).toString();
+    }
+    return rec;
 }
 
 int DatabaseManager::addComponent(const ComponentRecord& comp)
@@ -379,6 +418,342 @@ QVector<ConnectionRecord> DatabaseManager::getConnectionsByPhoto(int photoId) co
         }
     }
     return list;
+}
+
+QVector<ComponentRecord> DatabaseManager::queryComponents(const ComponentQueryFilter& filter) const
+{
+    QVector<ComponentRecord> results;
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    QSqlQuery query(db);
+
+    QString sql = R"(
+        SELECT id, box_id, photo_id, type, label, bbox_x, bbox_y, bbox_w, bbox_h, pin_a, pin_b, confidence
+        FROM components
+        WHERE confidence >= :min_conf
+    )";
+
+    if (filter.boxId > 0) {
+        sql += " AND box_id = :box_id";
+    }
+    if (filter.photoId > 0) {
+        sql += " AND photo_id = :photo_id";
+    }
+    if (!filter.typeSubstring.trimmed().isEmpty()) {
+        sql += " AND (LOWER(type) LIKE :type_filter OR LOWER(label) LIKE :type_filter)";
+    }
+    sql += " ORDER BY id ASC";
+
+    query.prepare(sql);
+    query.bindValue(":min_conf", filter.minConfidence);
+    if (filter.boxId > 0) {
+        query.bindValue(":box_id", filter.boxId);
+    }
+    if (filter.photoId > 0) {
+        query.bindValue(":photo_id", filter.photoId);
+    }
+    if (!filter.typeSubstring.trimmed().isEmpty()) {
+        query.bindValue(":type_filter", "%" + filter.typeSubstring.trimmed().toLower() + "%");
+    }
+
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return results;
+    }
+
+    const QString nodeQuery = filter.nodeOrPinFilter.trimmed();
+    const QString targetNodeKey = nodeQuery.isEmpty()
+                                      ? QString()
+                                      : ProtoboardAnalyzer::electricalNodeKey(nodeQuery);
+
+    while (query.next()) {
+        ComponentRecord rec;
+        rec.id = query.value(0).toInt();
+        rec.boxId = query.value(1).toInt();
+        rec.photoId = query.value(2).toInt();
+        rec.type = query.value(3).toString();
+        rec.label = query.value(4).toString();
+        rec.boundingBox = QRect(
+            query.value(5).toInt(),
+            query.value(6).toInt(),
+            query.value(7).toInt(),
+            query.value(8).toInt()
+        );
+        rec.pinA = query.value(9).toString();
+        rec.pinB = query.value(10).toString();
+        rec.confidence = query.value(11).toDouble();
+
+        if (!nodeQuery.isEmpty()) {
+            const QString keyA = ProtoboardAnalyzer::electricalNodeKey(rec.pinA);
+            const QString keyB = ProtoboardAnalyzer::electricalNodeKey(rec.pinB);
+            const bool pinMatch = rec.pinA.contains(nodeQuery, Qt::CaseInsensitive) ||
+                                  rec.pinB.contains(nodeQuery, Qt::CaseInsensitive);
+            const bool nodeMatch = (keyA.compare(targetNodeKey, Qt::CaseInsensitive) == 0) ||
+                                   (keyB.compare(targetNodeKey, Qt::CaseInsensitive) == 0) ||
+                                   keyA.contains(nodeQuery, Qt::CaseInsensitive) ||
+                                   keyB.contains(nodeQuery, Qt::CaseInsensitive);
+            if (!pinMatch && !nodeMatch) {
+                continue;
+            }
+        }
+
+        results.append(rec);
+    }
+    return results;
+}
+
+QVector<ComponentRecord> DatabaseManager::getComponentsByNode(int photoId, const QString& nodeOrPin) const
+{
+    ComponentQueryFilter filter;
+    filter.photoId = photoId;
+    filter.nodeOrPinFilter = nodeOrPin;
+    return queryComponents(filter);
+}
+
+QVector<NodeTopologyRecord> DatabaseManager::getNodeTopologyByPhoto(int photoId) const
+{
+    const QVector<ComponentRecord> comps = getComponentsByPhoto(photoId);
+    return ProtoboardAnalyzer::buildNodeTopology(comps);
+}
+
+QMap<QString, int> DatabaseManager::getComponentSummaryByBox(int boxId) const
+{
+    QMap<QString, int> summary;
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    QSqlQuery query(db);
+    query.prepare("SELECT type, COUNT(*) FROM components WHERE box_id = :box_id GROUP BY type ORDER BY COUNT(*) DESC");
+    query.bindValue(":box_id", boxId);
+    if (query.exec()) {
+        while (query.next()) {
+            summary.insert(query.value(0).toString(), query.value(1).toInt());
+        }
+    }
+    return summary;
+}
+
+bool DatabaseManager::exportPhotoReportToJson(int photoId, const QString& filePath) const
+{
+    const BoardPhotoRecord photo = getPhotoById(photoId);
+    if (photo.id < 0) {
+        m_lastError = "No se encontró el registro de foto indicado para exportar.";
+        return false;
+    }
+
+    const BoxRecord box = getBoxById(photo.boxId);
+    const QVector<ComponentRecord> comps = getComponentsByPhoto(photoId);
+    const QVector<ConnectionRecord> conns = getConnectionsByPhoto(photoId);
+    const QVector<NodeTopologyRecord> nodes = ProtoboardAnalyzer::buildNodeTopology(comps);
+
+    QJsonObject root;
+    root["exportedAt"] = QDateTime::currentDateTime().toString(Qt::ISODate);
+
+    QJsonObject boxObj;
+    boxObj["id"] = box.id;
+    boxObj["name"] = box.name;
+    boxObj["description"] = box.description;
+    root["box"] = boxObj;
+
+    QJsonObject photoObj;
+    photoObj["id"] = photo.id;
+    photoObj["imagePath"] = photo.imagePath;
+    photoObj["capturedAt"] = photo.capturedAt;
+    photoObj["notes"] = photo.notes;
+    root["photo"] = photoObj;
+
+    QJsonArray compsArray;
+    for (const auto& c : comps) {
+        QJsonObject cObj;
+        cObj["id"] = c.id;
+        cObj["label"] = c.label;
+        cObj["type"] = c.type;
+        cObj["pinA"] = c.pinA;
+        cObj["pinB"] = c.pinB;
+        cObj["nodeA"] = ProtoboardAnalyzer::electricalNodeKey(c.pinA);
+        cObj["nodeB"] = ProtoboardAnalyzer::electricalNodeKey(c.pinB);
+        cObj["confidence"] = c.confidence;
+        QJsonObject bboxObj;
+        bboxObj["x"] = c.boundingBox.x();
+        bboxObj["y"] = c.boundingBox.y();
+        bboxObj["width"] = c.boundingBox.width();
+        bboxObj["height"] = c.boundingBox.height();
+        cObj["boundingBox"] = bboxObj;
+        compsArray.append(cObj);
+    }
+    root["components"] = compsArray;
+
+    QJsonArray nodesArray;
+    for (const auto& n : nodes) {
+        QJsonObject nObj;
+        nObj["nodeKey"] = n.nodeKey;
+        nObj["displayName"] = n.displayName;
+        nObj["degree"] = n.degree;
+        nObj["isPowerBus"] = n.isPowerBus;
+        nObj["hasShortCircuitWarning"] = n.hasShortCircuitWarning;
+        nObj["occupiedPins"] = QJsonArray::fromStringList(n.occupiedPins);
+        nObj["connectedComponents"] = QJsonArray::fromStringList(n.connectedLabels);
+
+        QJsonArray termsArray;
+        for (const auto& t : n.terminals) {
+            QJsonObject tObj;
+            tObj["componentId"] = t.componentId;
+            tObj["componentLabel"] = t.componentLabel;
+            tObj["componentType"] = t.componentType;
+            tObj["pinName"] = t.pinName;
+            tObj["terminalSide"] = t.terminalSide;
+            termsArray.append(tObj);
+        }
+        nObj["terminals"] = termsArray;
+        nodesArray.append(nObj);
+    }
+    root["nodeTopology"] = nodesArray;
+
+    QJsonArray connsArray;
+    for (const auto& conn : conns) {
+        QJsonObject connObj;
+        connObj["id"] = conn.id;
+        connObj["fromComponentId"] = conn.fromComponentId;
+        connObj["toComponentId"] = conn.toComponentId;
+        connObj["nodeName"] = conn.nodeName;
+        connObj["isValid"] = conn.isValid;
+        connsArray.append(connObj);
+    }
+    root["connections"] = connsArray;
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        m_lastError = "No se pudo abrir el archivo JSON para escritura: " + filePath;
+        return false;
+    }
+
+    QJsonDocument doc(root);
+    file.write(doc.toJson(QJsonDocument::Indented));
+    return true;
+}
+
+bool DatabaseManager::exportPhotoReportToCsv(int photoId, const QString& filePath) const
+{
+    const BoardPhotoRecord photo = getPhotoById(photoId);
+    if (photo.id < 0) {
+        m_lastError = "No se encontró el registro de foto indicado para exportar.";
+        return false;
+    }
+
+    const BoxRecord box = getBoxById(photo.boxId);
+    const QVector<ComponentRecord> comps = getComponentsByPhoto(photoId);
+    const QVector<ConnectionRecord> conns = getConnectionsByPhoto(photoId);
+    const QVector<NodeTopologyRecord> nodes = ProtoboardAnalyzer::buildNodeTopology(comps);
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        m_lastError = "No se pudo abrir el archivo CSV para escritura: " + filePath;
+        return false;
+    }
+
+    auto escapeCsv = [](QString val) -> QString {
+        val.replace('"', "\"\"");
+        return QString("\"%1\"").arg(val);
+    };
+
+    QTextStream out(&file);
+    out << "# REPORTE DE PROTOBOARD Y TOPOLOGIA DE NODOS\n";
+    out << "Caja," << escapeCsv(box.name) << ",Foto ID," << photo.id
+        << ",Imagen," << escapeCsv(photo.imagePath)
+        << ",Fecha," << escapeCsv(photo.capturedAt) << "\n\n";
+
+    out << "[1. COMPONENTES DETECTADOS]\n";
+    out << "ID,Etiqueta,Tipo,Pin_A,Nodo_Electrico_A,Pin_B,Nodo_Electrico_B,Confianza_Pct,BBox_X,BBox_Y,BBox_W,BBox_H\n";
+    for (const auto& c : comps) {
+        out << c.id << ","
+            << escapeCsv(c.label) << ","
+            << escapeCsv(c.type) << ","
+            << escapeCsv(c.pinA) << ","
+            << escapeCsv(ProtoboardAnalyzer::electricalNodeKey(c.pinA)) << ","
+            << escapeCsv(c.pinB) << ","
+            << escapeCsv(ProtoboardAnalyzer::electricalNodeKey(c.pinB)) << ","
+            << QString::number(c.confidence * 100.0, 'f', 1) << ","
+            << c.boundingBox.x() << ","
+            << c.boundingBox.y() << ","
+            << c.boundingBox.width() << ","
+            << c.boundingBox.height() << "\n";
+    }
+
+    out << "\n[2. TOPOLOGIA DE NODOS ELECTRICOS]\n";
+    out << "Clave_Nodo,Descripcion_Pista,Grado_Terminales,Tipo_Nodo,Pines_Ocupados,Componentes_Conectados,Alerta_Corto\n";
+    for (const auto& n : nodes) {
+        out << escapeCsv(n.nodeKey) << ","
+            << escapeCsv(n.displayName) << ","
+            << n.degree << ","
+            << escapeCsv(n.isPowerBus ? "BUS_ALIMENTACION" : (n.degree >= 2 ? "NODO_INTERCONEXION" : "TERMINAL_LIBRE")) << ","
+            << escapeCsv(n.occupiedPins.join(" | ")) << ","
+            << escapeCsv(n.connectedLabels.join(" <-> ")) << ","
+            << (n.hasShortCircuitWarning ? "ALERTA_CORTOCIRCUITO" : "OK") << "\n";
+    }
+
+    out << "\n[3. CONEXIONES ENTRE COMPONENTES]\n";
+    out << "ID,Comp_Origen,Comp_Destino,Detalle_Conexion,Valida\n";
+    for (const auto& conn : conns) {
+        out << conn.id << ","
+            << conn.fromComponentId << ","
+            << conn.toComponentId << ","
+            << escapeCsv(conn.nodeName) << ","
+            << (conn.isValid ? "SI" : "NO") << "\n";
+    }
+
+    return true;
+}
+
+bool DatabaseManager::exportPhotoNetlistToSpice(int photoId, const QString& filePath) const
+{
+    const BoardPhotoRecord photo = getPhotoById(photoId);
+    if (photo.id < 0) {
+        m_lastError = "No se encontró el registro de foto indicado para exportar.";
+        return false;
+    }
+
+    const BoxRecord box = getBoxById(photo.boxId);
+    const QVector<ComponentRecord> comps = getComponentsByPhoto(photoId);
+    const QVector<NodeTopologyRecord> nodes = ProtoboardAnalyzer::buildNodeTopology(comps);
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        m_lastError = "No se pudo abrir el archivo Netlist SPICE para escritura: " + filePath;
+        return false;
+    }
+
+    auto sanitizeToken = [](QString s) -> QString {
+        s = s.trimmed();
+        s.replace(' ', '_');
+        s.replace('(', '_');
+        s.replace(')', '_');
+        s.replace('+', "POS");
+        s.replace('-', "NEG");
+        return s;
+    };
+
+    QTextStream out(&file);
+    out << "* PDI Protoboard Analyzer - SPICE Netlist Export\n";
+    out << "* Caja: " << box.name << " | Foto ID: " << photo.id << "\n";
+    out << "* Imagen: " << photo.imagePath << "\n";
+    out << "* Topologia: " << comps.size() << " componentes en " << nodes.size() << " nodos electricos\n\n";
+
+    for (int i = 0; i < comps.size(); ++i) {
+        const auto& c = comps[i];
+        QString refDes = c.label.section(' ', 0, 0).trimmed();
+        if (refDes.isEmpty()) {
+            refDes = QString("X%1").arg(i + 1);
+        }
+        QString netA = sanitizeToken(ProtoboardAnalyzer::electricalNodeKey(c.pinA));
+        QString netB = sanitizeToken(ProtoboardAnalyzer::electricalNodeKey(c.pinB));
+        out << sanitizeToken(refDes) << " " << netA << " " << netB
+            << " ; " << c.type << " [" << c.pinA << " -> " << c.pinB << "]\n";
+    }
+
+    out << "\n* Resumen de Nodos Electricos:\n";
+    for (const auto& n : nodes) {
+        out << "* " << n.nodeKey << " (Grado " << n.degree << "): "
+            << n.connectedLabels.join(", ") << " en pines [" << n.occupiedPins.join(", ") << "]\n";
+    }
+    out << ".END\n";
+    return true;
 }
 
 } // namespace pdi
