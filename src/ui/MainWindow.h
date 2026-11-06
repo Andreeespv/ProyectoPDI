@@ -2,9 +2,11 @@
 
 #include "database/DatabaseManager.h"
 #include "vision/ProtoboardAnalyzer.h"
+#include "vision/ComponentSegmenter.h"
 
 #include <QImage>
 #include <QMainWindow>
+#include <vector>
 
 class QListWidgetItem;
 
@@ -66,4 +68,8 @@ private:
     QString m_currentImagePath;
     QImage m_currentDisplayedImage;
     int m_currentPhotoId = -1;
+
+    // Miembros integrados para OE2
+    ComponentSegmenter m_segmenter;
+    std::vector<DetectedComponent> m_currentDetectedComponents;
 };

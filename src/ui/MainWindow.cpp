@@ -21,11 +21,9 @@ MainWindow::MainWindow(QWidget* parent)
 
     ui->tableComponents->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
 
-    // Pestaña secundaria discreta para la demostración de calibración geométrica y grilla
     m_calibrationTab = new pdi::GridCalibrationDialog(&m_analyzer, this);
     ui->tabViewer->addTab(m_calibrationTab, "Diagnóstico: Grilla / Calibración");
 
-    // Inicializar base de datos SQLite
     if (!m_db.initialize()) {
         QMessageBox::critical(this, "Error de Base de Datos",
                               "No se pudo inicializar SQLite:\n" + m_db.lastError());
@@ -33,7 +31,6 @@ MainWindow::MainWindow(QWidget* parent)
         statusBar()->showMessage("SQLite conectado (protoboard_data.db) | Dataset Roboflow YOLOv8 activo.");
     }
 
-    // Conectar señales principales de gestión y análisis
     connect(ui->btnNewBox, &QPushButton::clicked, this, &MainWindow::onCreateNewBox);
     connect(ui->comboBoxes, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onBoxSelectionChanged);
@@ -44,7 +41,6 @@ MainWindow::MainWindow(QWidget* parent)
     connect(ui->btnAnalyze, &QPushButton::clicked, this, &MainWindow::onAnalyzeBoard);
     connect(ui->listPhotos, &QListWidget::itemSelectionChanged, this, &MainWindow::onPhotoHistorySelected);
 
-    // Conectar señales de Consultas y Topología de Nodos
     connect(ui->comboTypeFilter, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &MainWindow::onQueryFilterChanged);
     connect(ui->lineEditNodeQuery, &QLineEdit::textChanged,
@@ -54,7 +50,6 @@ MainWindow::MainWindow(QWidget* parent)
     connect(ui->listConnections, &QListWidget::itemDoubleClicked,
             this, &MainWindow::onTopologyItemDoubleClicked);
 
-    // Enlazado de acciones de Exportación desde GUI (Botón directo + Menú Archivo)
     connect(ui->btnExport, &QPushButton::clicked, this, &MainWindow::onExportReportDialog);
     connect(ui->actionExportReport, &QAction::triggered, this, &MainWindow::onExportReportDialog);
     connect(ui->actionExportCsv, &QAction::triggered, this, &MainWindow::onExportCsv);
@@ -145,7 +140,7 @@ void MainWindow::refreshPhotosForCurrentBox()
         for (const auto& photo : photos) {
             auto* item = new QListWidgetItem(
                 QString("Foto #%1 | %2 (%3)").arg(photo.id).arg(photo.imagePath, photo.capturedAt)
-            );
+                );
             item->setData(Qt::UserRole, photo.id);
             item->setData(Qt::UserRole + 1, photo.imagePath);
             ui->listPhotos->addItem(item);
@@ -219,7 +214,7 @@ void MainWindow::onLoadPhoto()
     QString filePath = QFileDialog::getOpenFileName(
         this, "Seleccionar Foto de Protoboard (o imagen del Dataset Roboflow)", startDir,
         "Imágenes (*.png *.jpg *.jpeg *.bmp)"
-    );
+        );
 
     if (filePath.isEmpty()) {
         return;
@@ -265,21 +260,36 @@ void MainWindow::onAnalyzeBoard()
         return;
     }
 
-    // Registrar la foto en la base de datos vinculada a esta Caja
     int photoId = m_db.addBoardPhoto(boxId, m_currentImagePath, "Análisis Roboflow + OpenCV");
     if (photoId < 0) {
         QMessageBox::warning(this, "Error BD", "No se pudo registrar la foto:\n" + m_db.lastError());
         return;
     }
 
-    // Ejecutar pipeline de Roboflow YOLOv8 + OpenCV
     pdi::AnalysisResult result = m_analyzer.analyzeBoard(boxId, photoId);
     if (!result.success) {
         QMessageBox::warning(this, "Error de Análisis", result.summaryMessage);
         return;
     }
 
-    // Guardar componentes y conexiones en SQLite
+    // --- CORRECCIÓN SEGURA PARA EVITAR CIERRES (CRASH) ---
+    // Obtenemos la QImage directamente del analizador
+    QImage qImg = m_analyzer.getOriginalQImage();
+    if (!qImg.isNull()) {
+        // Aseguramos formato estándar RGB32 / ARGB32 para una conversión limpia a cv::Mat
+        QImage convImg = qImg.convertToFormat(QImage::Format_RGB888);
+        cv::Mat currentImg(convImg.height(), convImg.width(), CV_8UC3,
+                           const_cast<uchar*>(convImg.bits()), convImg.bytesPerLine());
+
+        // Creamos una máscara de las mismas dimensiones de la imagen para evitar fallos de memoria
+        cv::Mat boardMask = cv::Mat::ones(currentImg.size(), CV_8UC1) * 255;
+
+        if (!currentImg.empty()) {
+            // Ejecutamos la segmentación de manera segura
+            m_currentDetectedComponents = m_segmenter.processImage(currentImg, boardMask);
+        }
+    }
+
     for (const auto& comp : result.detectedComponents) {
         m_db.addComponent(comp);
     }
@@ -296,9 +306,8 @@ void MainWindow::onAnalyzeBoard()
         m_calibrationTab->refreshCalibration();
     }
 
-    statusBar()->showMessage(result.summaryMessage);
+    statusBar()->showMessage(result.summaryMessage + QString(" | OE2 Segmentados: %1 comp.").arg(m_currentDetectedComponents.size()));
 }
-
 void MainWindow::onPhotoHistorySelected()
 {
     auto items = ui->listPhotos->selectedItems();
@@ -379,23 +388,22 @@ void MainWindow::populateAnalysisTables(const QVector<pdi::ComponentRecord>& com
         ui->tableComponents->setItem(row, 0, new QTableWidgetItem(c.label));
         ui->tableComponents->setItem(row, 1, new QTableWidgetItem(c.type));
         ui->tableComponents->setItem(row, 2, new QTableWidgetItem(
-            QString("%1 (%2)").arg(c.pinA, pdi::ProtoboardAnalyzer::electricalNodeKey(c.pinA))
-        ));
+                                                 QString("%1 (%2)").arg(c.pinA, pdi::ProtoboardAnalyzer::electricalNodeKey(c.pinA))
+                                                 ));
         ui->tableComponents->setItem(row, 3, new QTableWidgetItem(
-            QString("%1 (%2)").arg(c.pinB, pdi::ProtoboardAnalyzer::electricalNodeKey(c.pinB))
-        ));
+                                                 QString("%1 (%2)").arg(c.pinB, pdi::ProtoboardAnalyzer::electricalNodeKey(c.pinB))
+                                                 ));
         ui->tableComponents->setItem(row, 4, new QTableWidgetItem(
-            QString::number(c.confidence * 100.0, 'f', 1) + "%"
-        ));
+                                                 QString::number(c.confidence * 100.0, 'f', 1) + "%"
+                                                 ));
     }
 
     ui->listConnections->clear();
 
-    // 1. Mostrar Topología de Nodos Eléctricos (grado, pines ocupados y componentes)
     if (!topologies.isEmpty()) {
         auto* headerNodes = new QListWidgetItem(
             QString("=== TOPOLOGÍA DE NODOS (%1 nodos activos) ===").arg(topologies.size())
-        );
+            );
         headerNodes->setForeground(QColor("#1565c0"));
         ui->listConnections->addItem(headerNodes);
 
@@ -420,7 +428,6 @@ void MainWindow::populateAnalysisTables(const QVector<pdi::ComponentRecord>& com
         }
     }
 
-    // 2. Mostrar Conexiones Directas entre Pares de Componentes
     auto* headerConns = new QListWidgetItem("=== CONEXIONES ENTRE COMPONENTES ===");
     headerConns->setForeground(QColor("#1565c0"));
     ui->listConnections->addItem(headerConns);
@@ -451,7 +458,7 @@ void MainWindow::onExportReportDialog()
     performExportWithFilter(
         "json",
         "Reporte JSON (*.json);;Tabla CSV para Excel (*.csv);;Netlist SPICE (*.cir *.net)"
-    );
+        );
 }
 
 void MainWindow::onExportCsv()
@@ -486,7 +493,7 @@ void MainWindow::performExportWithFilter(const QString& defaultExt, const QStrin
         defaultFileName,
         fileFilter,
         &selectedFilter
-    );
+        );
 
     if (filePath.isEmpty()) {
         return;
@@ -525,7 +532,7 @@ void MainWindow::performExportWithFilter(const QString& defaultExt, const QStrin
         this,
         "Exportación Completada",
         QString("El reporte y la topología de nodos se han exportado con éxito en:\n%1").arg(filePath)
-    );
+        );
 }
 
 void MainWindow::updateCanvasImage(const QImage& img)
@@ -538,5 +545,5 @@ void MainWindow::updateCanvasImage(const QImage& img)
     QPixmap pix = QPixmap::fromImage(img);
     ui->labelImageCanvas->setPixmap(
         pix.scaled(ui->labelImageCanvas->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation)
-    );
+        );
 }

@@ -27,6 +27,8 @@ set(PROJECT_SOURCES
     src/database/DatabaseManager.cpp
     src/vision/ProtoboardAnalyzer.h
     src/vision/ProtoboardAnalyzer.cpp
+    src/vision/ComponentSegmenter.h
+    src/vision/ComponentSegmenter.cpp
     src/ui/GridCalibrationDialog.h
     src/ui/GridCalibrationDialog.cpp
     src/ui/MainWindow.h
