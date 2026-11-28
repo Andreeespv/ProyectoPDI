@@ -278,8 +278,11 @@ void MainWindow::onAnalyzeBoard()
     if (!qImg.isNull()) {
         // Aseguramos formato estándar RGB32 / ARGB32 para una conversión limpia a cv::Mat
         QImage convImg = qImg.convertToFormat(QImage::Format_RGB888);
-        cv::Mat currentImg(convImg.height(), convImg.width(), CV_8UC3,
-                           const_cast<uchar*>(convImg.bits()), convImg.bytesPerLine());
+        cv::Mat rgbView(convImg.height(), convImg.width(), CV_8UC3,
+                        const_cast<uchar*>(convImg.bits()), convImg.bytesPerLine());
+        // QImage entrega RGB; OpenCV (y los descriptores de color del segmentador) esperan BGR
+        cv::Mat currentImg;
+        cv::cvtColor(rgbView, currentImg, cv::COLOR_RGB2BGR);
 
         // Creamos una máscara de las mismas dimensiones de la imagen para evitar fallos de memoria
         cv::Mat boardMask = cv::Mat::ones(currentImg.size(), CV_8UC1) * 255;

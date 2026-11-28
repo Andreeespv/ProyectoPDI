@@ -1,135 +1,151 @@
 #include "ComponentSegmenter.h"
-#include <cmath>
-#include <algorithm>
-#include <string>
+
+#include "vision/PinDetector.h"
+
 #include <QDebug>
-
-// ---------------------------------------------------------
-// Función auxiliar para mapear un punto (x,y) a la grilla lógica
-// ---------------------------------------------------------
-namespace {
-std::string mapPointToGridPin(int x, int y, int imgW, int imgH) {
-    // Escalar coordenadas al marco canónico calibrado 800x500
-    double normX = (imgW > 0) ? (static_cast<double>(x) * 800.0 / imgW) : x;
-    double normY = (imgH > 0) ? (static_cast<double>(y) * 500.0 / imgH) : y;
-
-    int col = std::clamp(static_cast<int>(std::round((normX - 60.0) / 20.0)) + 1, 1, 35);
-
-    // Buses de alimentación
-    if (normY < 90.0) {
-        return (normY < 62.0) ? "BUS+ (Sup)" : "BUS- (Sup)";
-    }
-    if (normY > 410.0) {
-        return (normY < 439.0) ? "BUS+ (Inf)" : "BUS- (Inf)";
-    }
-
-    // Mitad superior (Filas A-E)
-    if (normY < 250.0) {
-        const char rowsTop[] = {'A', 'B', 'C', 'D', 'E'};
-        int rIdx = std::clamp(static_cast<int>(std::round((normY - 110.0) / 25.0)), 0, 4);
-        return std::string(1, rowsTop[rIdx]) + std::to_string(col);
-    }
-
-    // Mitad inferior (Filas F-J)
-    const char rowsBot[] = {'F', 'G', 'H', 'I', 'J'};
-    int rIdx = std::clamp(static_cast<int>(std::round((normY - 290.0) / 25.0)), 0, 4);
-    return std::string(1, rowsBot[rIdx]) + std::to_string(col);
-}
-}
+#include <algorithm>
+#include <cmath>
+#include <string>
 
 ComponentSegmenter::ComponentSegmenter() {}
 
 ComponentSegmenter::~ComponentSegmenter() {}
 
 std::vector<DetectedComponent> ComponentSegmenter::processImage(const cv::Mat& warpedBoardImage, const cv::Mat& boardMask) {
-    qDebug() << "--- INICIANDO PROCESS IMAGE ---";
-    qDebug() << "¿La imagen está vacía? :" << warpedBoardImage.empty();
     std::vector<DetectedComponent> detectedComponents;
+    m_rejected.clear();
 
     if (warpedBoardImage.empty()) return detectedComponents;
 
-    cv::Mat isolatedElements = filterBoardBackground(warpedBoardImage, boardMask);
-
-    cv::Mat gray, thresh;
-    if (isolatedElements.channels() == 3) {
-        cv::cvtColor(isolatedElements, gray, cv::COLOR_BGR2GRAY);
+    cv::Mat bgr;
+    if (warpedBoardImage.channels() == 3) {
+        bgr = warpedBoardImage;
+    } else if (warpedBoardImage.channels() == 4) {
+        cv::cvtColor(warpedBoardImage, bgr, cv::COLOR_BGRA2BGR);
     } else {
-        gray = isolatedElements;
+        cv::cvtColor(warpedBoardImage, bgr, cv::COLOR_GRAY2BGR);
     }
 
-    cv::GaussianBlur(gray, gray, cv::Size(5, 5), 0);
-    cv::threshold(gray, thresh, 50, 255, cv::THRESH_BINARY + cv::THRESH_OTSU);
+    const pdi::GridGeometry grid = pdi::GridGeometry::forImage(bgr.cols, bgr.rows);
+    const pdi::FeatureExtractor extractor(grid);
+    const pdi::PinDetector pinDetector(grid);
+    const pdi::PinMapper pinMapper(grid);
+
+    // ---------------------------------------------------------
+    // OE2 - T2.1.2: máscara de primer plano + filtro por contornos
+    // ---------------------------------------------------------
+    cv::Mat foreground = extractor.foregroundMask(bgr);
+    if (!boardMask.empty() && boardMask.size() == foreground.size() && boardMask.type() == CV_8UC1) {
+        cv::bitwise_and(foreground, boardMask, foreground);
+    }
 
     std::vector<std::vector<cv::Point>> contours;
-    cv::findContours(thresh, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
-
-    int imgW = warpedBoardImage.cols;
-    int imgH = warpedBoardImage.rows;
+    cv::findContours(foreground.clone(), contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_NONE);
 
     for (const auto& contour : contours) {
-        cv::Rect rect = cv::boundingRect(contour);
-        double area = cv::contourArea(contour);
-
-        if (area > 40.0 && area < 10000.0) {
-            double aspectWidth = static_cast<double>(rect.width);
-            double aspectHeight = static_cast<double>(rect.height);
-            double aspectRatio = (aspectHeight > 0) ? (aspectWidth / aspectHeight) : 0.0;
-            if (aspectRatio < 1.0 && aspectRatio > 0.0) {
-                aspectRatio = 1.0 / aspectRatio;
-            }
-
-            std::string componentType = classifyByGeometry(area, aspectRatio);
-
-            DetectedComponent comp;
-            comp.type = componentType;
-            comp.boundingBox = rect;
-            comp.centroid = cv::Point2f(rect.x + rect.width / 2.0f, rect.y + rect.height / 2.0f);
-            comp.area = area;
-            comp.aspectRatio = aspectRatio;
-
-            // ---------------------------------------------------------
-            // OBJETIVO 3 (O3) - T3.1.1 y T3.1.2
-            // ---------------------------------------------------------
-            cv::Point2f termA, termB;
-
-            // T3.1.1: Cálculo de centroide en pines detectados (Dinámico por orientación)
-            if (componentType == "IC_DIP") {
-                // Circuitos integrados: los pines están arriba y abajo de la muesca central
-                termA = cv::Point2f(rect.x + 6, rect.y + 6);
-                termB = cv::Point2f(rect.x + rect.width - 6, rect.y + rect.height - 6);
-            } else {
-                // Componentes pasivos de 2 terminales (Resistencias, LEDs, etc.)
-                if (rect.width > rect.height) {
-                    // Orientación Horizontal: pines a la izquierda y derecha
-                    termA = cv::Point2f(rect.x, rect.y + rect.height / 2.0f);
-                    termB = cv::Point2f(rect.x + rect.width, rect.y + rect.height / 2.0f);
-                } else {
-                    // Orientación Vertical: pines arriba y abajo
-                    termA = cv::Point2f(rect.x + rect.width / 2.0f, rect.y);
-                    termB = cv::Point2f(rect.x + rect.width / 2.0f, rect.y + rect.height);
-                }
-            }
-
-            // T3.1.2: Mapeo de proximidad de pines hacia los nodos lógicos
-            comp.pinA_point = termA;
-            comp.pinB_point = termB;
-
-            // Mapeo lógico en formato texto (ej. "A15", "F12")
-            comp.pinA_grid = mapPointToGridPin(static_cast<int>(termA.x), static_cast<int>(termA.y), imgW, imgH);
-            comp.pinB_grid = mapPointToGridPin(static_cast<int>(termB.x), static_cast<int>(termB.y), imgW, imgH);
-            // ---------------------------------------------------------
-            // DIAGNÓSTICO O3: Imprimir resultados usando QDebug (Nativo de Qt)
-            qDebug() << "[O3 OK] Componente:" << componentType.c_str()
-                     << " | Orientacion:" << ((rect.width > rect.height) ? "Horizontal" : "Vertical");
-            qDebug() << "        -> Pin A: Pixeles(" << termA.x << ", " << termA.y << ") = Nodo Grilla [" << comp.pinA_grid.c_str() << "]";
-            qDebug() << "        -> Pin B: Pixeles(" << termB.x << ", " << termB.y << ") = Nodo Grilla [" << comp.pinB_grid.c_str() << "]";
-
-
-            detectedComponents.push_back(comp);
+        pdi::ComponentFeatures f = extractor.extract(bgr, contour);
+        if (!extractor.passesContourFilter(f, bgr.size())) {
+            m_rejected.push_back(f);
+            continue;
         }
+
+        // ---------------------------------------------------------
+        // OE2 - T2.1.3: clasificación por características
+        // ---------------------------------------------------------
+        double confidence = 0.0;
+        const std::string componentType = classifyByFeatures(f, grid, confidence);
+
+        // ---------------------------------------------------------
+        // OE3 - T3.1.1: pines reales y su centroide
+        // OE3 - T3.1.2: anclaje al agujero / nodo lógico más cercano
+        // ---------------------------------------------------------
+        const pdi::PinDetectionResult pins =
+            pinDetector.detect(bgr, foreground, f.bbox, pdi::PinDetector::kindFromType(componentType));
+        const pdi::ComponentPinMap pinMap = pinMapper.mapComponent(pins);
+
+        DetectedComponent comp;
+        comp.type = componentType;
+        comp.boundingBox = f.bbox;
+        comp.centroid = f.centroid;
+        comp.area = f.area;
+        comp.aspectRatio = f.elongation;
+        comp.features = f;
+        comp.confidence = confidence;
+        comp.pinMap = pinMap;
+        if (!pinMap.pins.empty()) {
+            comp.pinA_point = pinMap.pins.front().pin.center;
+            comp.pinB_point = pinMap.pins.back().pin.center;
+            comp.pinA_grid = pinMap.pinA();
+            comp.pinB_grid = pinMap.pinB();
+        }
+
+        qDebug().noquote() << QString("[OE2/OE3] %1 (conf %2) | area %3 px, elong %4, circ %5 | pines: %6%7")
+                                  .arg(QString::fromStdString(componentType))
+                                  .arg(confidence, 0, 'f', 2)
+                                  .arg(f.area, 0, 'f', 0)
+                                  .arg(f.elongation, 0, 'f', 2)
+                                  .arg(f.bodyCircularity, 0, 'f', 2)
+                                  .arg(QString::fromStdString(pinMap.summary()))
+                                  .arg(pinMap.needsReview
+                                           ? " | REVISAR: " + QString::fromStdString(pinMap.reviewNote)
+                                           : QString());
+
+        detectedComponents.push_back(comp);
     }
 
+    // Orden estable de lectura (izquierda a derecha, arriba a abajo) para etiquetar R1, R2, ...
+    std::sort(detectedComponents.begin(), detectedComponents.end(),
+              [](const DetectedComponent& a, const DetectedComponent& b) {
+                  if (a.boundingBox.x != b.boundingBox.x) return a.boundingBox.x < b.boundingBox.x;
+                  return a.boundingBox.y < b.boundingBox.y;
+              });
+
+    qDebug().noquote() << QString("[OE2] %1 componente(s) aceptados, %2 contorno(s) descartados por el filtro.")
+                              .arg(detectedComponents.size())
+                              .arg(m_rejected.size());
     return detectedComponents;
+}
+
+std::string ComponentSegmenter::classifyByFeatures(const pdi::ComponentFeatures& f, const pdi::GridGeometry& grid,
+                                                   double& confidence)
+{
+    const double areaCells = f.area / grid.holeCellArea();
+    const double hue = f.bodyHue;
+
+    // Circuito integrado: cuerpo oscuro, compacto, casi rectangular y grande
+    if (f.bodyVal < 80.0 && f.darkFraction > 0.5 && f.elongation < 2.2 && areaCells > 6.0 && f.extent > 0.7) {
+        confidence = 0.85;
+        return "IC_DIP";
+    }
+    // Cable puente: delgado en todo su largo y de color saturado
+    if (f.widthPitches < 0.5 && f.lengthPitches >= 1.5 && f.saturatedFraction > 0.5) {
+        confidence = 0.80;
+        return "Jumper";
+    }
+    // Diodo: cuerpo oscuro alargado con conductores metálicos
+    if (f.lengthPitches >= 2.0 && f.darkFraction > 0.35 && f.metalFraction > 0.05) {
+        confidence = 0.70;
+        return "Diode";
+    }
+    // Resistencia: cuerpo cilíndrico alargado con conductores metálicos
+    if (f.bodyElongation >= 1.8 && f.lengthPitches >= 2.5 && f.metalFraction > 0.05) {
+        confidence = 0.80;
+        return "Resistor";
+    }
+    // Cuerpos circulares / elípticos: LED (rojo, verde, muy saturado y brillante) o condensador
+    if (f.bodyElongation < 1.6 && f.bodyCircularity > 0.7) {
+        const bool ledHue = (hue <= 10.0 || hue >= 160.0 || (hue >= 35.0 && hue <= 90.0));
+        if (ledHue && f.bodySat > 120.0 && f.bodyVal > 180.0) {
+            confidence = 0.70;
+            return "LED";
+        }
+        confidence = 0.65;
+        return "Capacitor";
+    }
+
+    // Respaldo: reglas geométricas originales (área + relación de aspecto)
+    confidence = 0.40;
+    return ComponentSegmenter().classifyByGeometry(f.area, f.elongation);
 }
 
 cv::Mat ComponentSegmenter::filterBoardBackground(const cv::Mat& inputImage, const cv::Mat& boardMask) {

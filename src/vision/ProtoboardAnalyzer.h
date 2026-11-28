@@ -101,6 +101,7 @@ private:
     QString m_currentImagePath;
     QString m_datasetDir;
     QStringList m_classNames;
+    int m_lastPinsToReview = 0; // OE3: componentes cuyo mapeo de pines quedó marcado para revisión
 };
 
 } // namespace pdi

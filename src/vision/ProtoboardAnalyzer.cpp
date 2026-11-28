@@ -1,4 +1,8 @@
 #include "vision/ProtoboardAnalyzer.h"
+#include "vision/ComponentSegmenter.h"
+#include "vision/FeatureExtractor.h"
+#include "vision/PinDetector.h"
+#include "vision/PinMapper.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -536,6 +540,14 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
     const int H = m_originalMat.rows;
     QTextStream in(&f);
 
+    // OE3 (B. Aros): detección de pines reales dentro de cada caja YOLO y anclaje a la grilla
+    const GridGeometry grid = GridGeometry::forImage(W, H);
+    const FeatureExtractor featureExtractor(grid);
+    const cv::Mat foreground = featureExtractor.foregroundMask(m_originalMat);
+    const PinDetector pinDetector(grid);
+    const PinMapper pinMapper(grid);
+    int pinsToReview = 0;
+
     int compIndex = 1;
     while (!in.atEnd()) {
         QString line = in.readLine().trimmed();
@@ -571,26 +583,28 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
         comp.boundingBox = QRect(x, y, rectW, rectH);
         comp.confidence = conf;
 
-        // Determinar pines A y B proyectando los extremos del componente sobre la grilla calibrada
-        cv::Point termA, termB;
-        if (className.compare("IC", Qt::CaseInsensitive) == 0) {
-            termA = cv::Point(x + 6, y + 6);
-            termB = cv::Point(x + rectW - 6, y + rectH - 6);
+        // OE3 - T3.1.1: pines detectados (punta de conductor / patas / plantilla DIP) y su centroide
+        // OE3 - T3.1.2: anclaje al agujero más cercano con control de distancia y ambigüedad
+        cv::Rect cvBox(x, y, rectW, rectH);
+        const PinDetectionResult pinDetection =
+            pinDetector.detect(m_originalMat, foreground, cvBox, PinDetector::kindFromType(className.toStdString()));
+        const ComponentPinMap pinMap = pinMapper.mapComponent(pinDetection);
+        if (pinMap.pins.size() >= 2) {
+            comp.pinA = QString::fromStdString(pinMap.pinA());
+            comp.pinB = QString::fromStdString(pinMap.pinB());
         } else {
-            termA = cv::Point(x, y + rectH / 2);
-            termB = cv::Point(x + rectW, y + rectH / 2);
+            comp.pinA = mapPointToGridPin(x, y + rectH / 2, W, H);
+            comp.pinB = mapPointToGridPin(x + rectW, y + rectH / 2, W, H);
         }
-
-        comp.pinA = mapPointToGridPin(termA.x, termA.y, W, H);
-        comp.pinB = mapPointToGridPin(termB.x, termB.y, W, H);
+        if (pinMap.needsReview) {
+            ++pinsToReview;
+        }
         outResult.detectedComponents.append(comp);
 
         // Dibujar detección estilo Roboflow sobre m_annotatedMat
         cv::Scalar boxColor = colorForClass(className);
-        cv::Rect cvBox(x, y, rectW, rectH);
         cv::rectangle(m_annotatedMat, cvBox, boxColor, 2, cv::LINE_AA);
-        cv::circle(m_annotatedMat, termA, 4, cv::Scalar(255, 0, 0), cv::FILLED, cv::LINE_AA);
-        cv::circle(m_annotatedMat, termB, 4, cv::Scalar(255, 0, 0), cv::FILLED, cv::LINE_AA);
+        drawPinOverlay(m_annotatedMat, pinMap, grid);
 
         std::string badgeText = QString("%1 %2% [%3-%4]")
                                     .arg(comp.label)
@@ -617,6 +631,7 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
                 cv::Point(14, 22), cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(180, 230, 255), 1, cv::LINE_AA);
 
     outResult.detectionSource = "Roboflow YOLOv8 Dataset";
+    m_lastPinsToReview = pinsToReview;
     return !outResult.detectedComponents.isEmpty();
 }
 
@@ -669,6 +684,13 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
     }
 
     m_annotatedMat = m_originalMat.clone();
+    m_lastPinsToReview = 0;
+
+    auto reviewSuffix = [this]() {
+        return (m_lastPinsToReview > 0)
+                   ? QString(" | %1 componente(s) con mapeo de pines a revisar.").arg(m_lastPinsToReview)
+                   : QString(" | Mapeo de pines OK.");
+    };
 
     // 1. Verificar si la imagen pertenece al Dataset de Roboflow (posee archivo de etiquetas YOLO .txt)
     QString yoloLabelPath = findMatchingYoloLabelFile(m_currentImagePath);
@@ -677,75 +699,58 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
         result.success = true;
         result.summaryMessage = QString("[Roboflow YOLOv8] %1 componente(s) y %2 conexión(es) eléctrica(s) detectadas.")
                                     .arg(result.detectedComponents.size())
-                                    .arg(result.detectedConnections.size());
+                                    .arg(result.detectedConnections.size())
+                                + reviewSuffix();
         return result;
     }
 
-    // 2. Fallback: Preprocesamiento clásico con OpenCV para imágenes sin etiqueta YOLO asociada
-    cv::Mat gray, blurred, edges;
-    cv::cvtColor(m_originalMat, gray, cv::COLOR_BGR2GRAY);
-    cv::GaussianBlur(gray, blurred, cv::Size(5, 5), 1.5);
-    cv::Canny(blurred, edges, 50, 150);
+    // 2. Fallback para imágenes sin etiqueta YOLO asociada: segmentación OE2 (ComponentSegmenter)
+    //    con filtro por contornos y clasificación por características (T2.1.2 / T2.1.3)
+    //    + detección y mapeo de pines (T3.1.1 / T3.1.2).
+    const GridGeometry grid = GridGeometry::forImage(m_originalMat.cols, m_originalMat.rows);
+    ComponentSegmenter segmenter;
+    const std::vector<DetectedComponent> segmented = segmenter.processImage(m_originalMat, cv::Mat());
 
-    cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5));
-    cv::Mat dilated;
-    cv::dilate(edges, dilated, kernel);
-
-    std::vector<std::vector<cv::Point>> contours;
-    cv::findContours(dilated, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
-
-    int compIndex = 1;
-    for (const auto& contour : contours) {
-        cv::Rect bbox = cv::boundingRect(contour);
-        double area = bbox.area();
-
-        if (area < 700 || area > (m_originalMat.cols * m_originalMat.rows * 0.45)) {
-            continue;
-        }
+    QMap<QString, int> perPrefixCount;
+    for (const auto& det : segmented) {
+        const QString className = QString::fromStdString(det.type);
+        const QString prefix = (det.type == "IC_DIP") ? QString("U") : shortPrefixForClass(className);
+        const int idx = ++perPrefixCount[prefix];
 
         ComponentRecord comp;
         comp.boxId = boxId;
         comp.photoId = photoId;
-        comp.boundingBox = QRect(bbox.x, bbox.y, bbox.width, bbox.height);
-
-        double aspect = static_cast<double>(bbox.width) / std::max(1, bbox.height);
-        if (aspect > 2.2) {
-            comp.type = "Resistor / Jumper";
-            comp.label = QString("R/W-%1").arg(compIndex);
-            comp.confidence = 0.88;
-        } else if (aspect >= 0.8 && aspect <= 1.3 && area > 2500) {
-            comp.type = "IC (DIP)";
-            comp.label = QString("U%1").arg(compIndex);
-            comp.confidence = 0.92;
-        } else {
-            comp.type = "LED / Capacitor";
-            comp.label = QString("COMP-%1").arg(compIndex);
-            comp.confidence = 0.84;
+        comp.boundingBox = QRect(det.boundingBox.x, det.boundingBox.y, det.boundingBox.width, det.boundingBox.height);
+        comp.type = (det.type == "IC_DIP") ? QString("IC (DIP)") : className;
+        comp.label = QString("%1%2 (%3)").arg(prefix).arg(idx).arg(comp.type);
+        comp.confidence = det.confidence;
+        comp.pinA = QString::fromStdString(det.pinA_grid);
+        comp.pinB = QString::fromStdString(det.pinB_grid);
+        if (det.pinMap.needsReview) {
+            ++m_lastPinsToReview;
         }
-
-        comp.pinA = mapPointToGridPin(bbox.x, bbox.y + bbox.height / 2, m_originalMat.cols, m_originalMat.rows);
-        comp.pinB = mapPointToGridPin(bbox.x + bbox.width, bbox.y + bbox.height / 2, m_originalMat.cols, m_originalMat.rows);
-
         result.detectedComponents.append(comp);
 
-        cv::rectangle(m_annotatedMat, bbox, cv::Scalar(0, 180, 60), 2);
-        cv::circle(m_annotatedMat, cv::Point(bbox.x, bbox.y + bbox.height / 2), 4, cv::Scalar(255, 0, 0), cv::FILLED);
-        cv::circle(m_annotatedMat, cv::Point(bbox.x + bbox.width, bbox.y + bbox.height / 2), 4, cv::Scalar(255, 0, 0), cv::FILLED);
+        const cv::Scalar boxColor = colorForClass(det.type == "IC_DIP" ? QString("IC") : className);
+        cv::rectangle(m_annotatedMat, det.boundingBox, boxColor, 2, cv::LINE_AA);
+        drawPinOverlay(m_annotatedMat, det.pinMap, grid);
 
         std::string tag = (comp.label + " [" + comp.pinA + "-" + comp.pinB + "]").toStdString();
-        cv::putText(m_annotatedMat, tag, cv::Point(bbox.x, std::max(15, bbox.y - 6)),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(10, 90, 20), 1, cv::LINE_AA);
-
-        ++compIndex;
+        cv::putText(m_annotatedMat, tag, cv::Point(det.boundingBox.x, std::max(15, det.boundingBox.y - 6)),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(255, 255, 255), 3, cv::LINE_AA);
+        cv::putText(m_annotatedMat, tag, cv::Point(det.boundingBox.x, std::max(15, det.boundingBox.y - 6)),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(10, 90, 20), 1, cv::LINE_AA);
     }
 
     buildConnectionsFromPins(photoId, result);
-    result.detectionSource = "OpenCV Contornos";
+    result.detectionSource = "OpenCV Contornos (OE2 segmentador + OE3 pines)";
     result.success = true;
-    result.summaryMessage = QString("Análisis completado (%1): %2 componente(s) y %3 conexión(es) detectadas.")
+    result.summaryMessage = QString("Análisis completado (%1): %2 componente(s) y %3 conexión(es) detectadas, %4 contorno(s) descartados.")
                                 .arg(result.detectionSource)
                                 .arg(result.detectedComponents.size())
-                                .arg(result.detectedConnections.size());
+                                .arg(result.detectedConnections.size())
+                                .arg(segmenter.rejectedCandidates().size())
+                            + reviewSuffix();
     return result;
 }
 
