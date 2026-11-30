@@ -1,10 +1,13 @@
 #include "ui/GridCalibrationDialog.h"
 
+#include <QCursor>
+#include <QEvent>
 #include <QFontDatabase>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QMouseEvent>
 #include <QPixmap>
 #include <QResizeEvent>
 #include <QShowEvent>
@@ -19,8 +22,8 @@ QLabel* createImageCanvasLabel(const QString& placeholder, int minW = 280, int m
     lbl->setMinimumSize(minW, minH);
     lbl->setAlignment(Qt::AlignCenter);
     lbl->setStyleSheet(
-        "background-color: #16181d; color: #b0b8c4; "
-        "border: 1px solid #3a3f4b; border-radius: 4px; padding: 2px;"
+        "background-color: #232323; color: #cccccc; "
+        "border: 1px solid #999999; padding: 2px;"
     );
     return lbl;
 }
@@ -36,23 +39,23 @@ GridCalibrationDialog::GridCalibrationDialog(ProtoboardAnalyzer* analyzer, QWidg
 void GridCalibrationDialog::setupUi()
 {
     auto* mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(6, 6, 6, 6);
+    mainLayout->setContentsMargins(8, 8, 8, 8);
+    mainLayout->setSpacing(8);
 
     // Barra superior de controles y estado
     auto* topBarLayout = new QHBoxLayout();
     m_lblSummaryBanner = new QLabel("Calibración geométrica lista.");
     m_lblSummaryBanner->setStyleSheet(
-        "font-weight: bold; color: #1b5e20; background-color: #e8f5e9; "
-        "border: 1px solid #81c784; border-radius: 4px; padding: 5px 8px;"
+        "color: #222222; background-color: #ffffff; "
+        "border: 1px solid #bfbfbf; padding: 4px 8px;"
     );
 
     m_chkSimulatePerspective = new QCheckBox(
-        "Simular captura con perspectiva (Homografía)"
+        "Simular captura con perspectiva (Homografía 3x3)"
     );
     m_chkSimulatePerspective->setChecked(true);
 
-    m_btnRecalculate = new QPushButton("Actualizar Calibración");
-    m_btnRecalculate->setStyleSheet("padding: 4px 10px;");
+    m_btnRecalculate = new QPushButton("Recalcular");
 
     topBarLayout->addWidget(m_lblSummaryBanner, 1);
     topBarLayout->addSpacing(8);
@@ -62,33 +65,37 @@ void GridCalibrationDialog::setupUi()
 
     // Cuerpo central: Izquierda (Pestañas con las vistas OpenCV) + Derecha (Métricas y Matriz H)
     auto* bodyLayout = new QHBoxLayout();
+    bodyLayout->setSpacing(8);
 
     m_tabWidget = new QTabWidget(this);
 
     // Pestaña 0: Vista Cuádruple 2x2 de las 4 etapas
     auto* quadPage = new QWidget();
     auto* quadGrid = new QGridLayout(quadPage);
+    quadGrid->setContentsMargins(6, 6, 6, 6);
     quadGrid->setSpacing(6);
 
-    auto* grp1 = new QGroupBox("1. Esquinas Fiduciales (P1-P4)");
-    auto* l1 = new QVBoxLayout(grp1);
-    m_quadStep1 = createImageCanvasLabel("Etapa 1");
-    l1->addWidget(m_quadStep1);
+    auto setupClickableQuad = [this](QGroupBox* grp, QLabel*& outLbl, const QString& placeholder) {
+        auto* lay = new QVBoxLayout(grp);
+        lay->setContentsMargins(4, 6, 4, 4);
+        outLbl = createImageCanvasLabel(placeholder);
+        outLbl->setCursor(Qt::PointingHandCursor);
+        outLbl->setToolTip("Clic para ver en tamaño completo");
+        outLbl->installEventFilter(this);
+        lay->addWidget(outLbl);
+    };
 
-    auto* grp2 = new QGroupBox("2. Rectificación Geométrica (Homografía)");
-    auto* l2 = new QVBoxLayout(grp2);
-    m_quadStep2 = createImageCanvasLabel("Etapa 2");
-    l2->addWidget(m_quadStep2);
+    auto* grp1 = new QGroupBox("1. Esquinas Fiduciales (P1-P4)");
+    setupClickableQuad(grp1, m_quadStep1, "Etapa 1");
+
+    auto* grp2 = new QGroupBox("2. Rectificación por Homografía");
+    setupClickableQuad(grp2, m_quadStep2, "Etapa 2");
 
     auto* grp3 = new QGroupBox("3. Segmentación Morfológica de Pines");
-    auto* l3 = new QVBoxLayout(grp3);
-    m_quadStep3 = createImageCanvasLabel("Etapa 3");
-    l3->addWidget(m_quadStep3);
+    setupClickableQuad(grp3, m_quadStep3, "Etapa 3");
 
-    auto* grp4 = new QGroupBox("4. Reconstrucción de Grilla Lógica y Nodos");
-    auto* l4 = new QVBoxLayout(grp4);
-    m_quadStep4 = createImageCanvasLabel("Etapa 4");
-    l4->addWidget(m_quadStep4);
+    auto* grp4 = new QGroupBox("4. Grilla Lógica (A-J, 1-35) y Nodos");
+    setupClickableQuad(grp4, m_quadStep4, "Etapa 4");
 
     quadGrid->addWidget(grp1, 0, 0);
     quadGrid->addWidget(grp2, 0, 1);
@@ -98,14 +105,26 @@ void GridCalibrationDialog::setupUi()
     m_tabWidget->addTab(quadPage, "Resumen (4 Etapas)");
 
     // Pestañas individuales ampliadas (1 a 4)
-    auto createSinglePage = [](QLabel*& outLabel, const QString& descText) -> QWidget* {
+    auto createSinglePage = [this](QLabel*& outLabel, const QString& descText) -> QWidget* {
         auto* page = new QWidget();
         auto* layout = new QVBoxLayout(page);
+        layout->setContentsMargins(6, 6, 6, 6);
+        layout->setSpacing(6);
+
+        auto* headerBar = new QHBoxLayout();
         auto* descLbl = new QLabel(descText);
         descLbl->setWordWrap(true);
-        descLbl->setStyleSheet("color: #333333; padding: 4px; font-size: 12px;");
+        descLbl->setStyleSheet("color: #222222; padding: 4px;");
+        auto* btnBack = new QPushButton("Volver al Resumen");
+        connect(btnBack, &QPushButton::clicked, this, [this]() {
+            m_tabWidget->setCurrentIndex(0);
+        });
+
+        headerBar->addWidget(descLbl, 1);
+        headerBar->addWidget(btnBack);
+
         outLabel = createImageCanvasLabel("Vista detallada", 480, 320);
-        layout->addWidget(descLbl);
+        layout->addLayout(headerBar);
         layout->addWidget(outLabel, 1);
         return page;
     };
@@ -113,9 +132,8 @@ void GridCalibrationDialog::setupUi()
     m_tabWidget->addTab(
         createSinglePage(
             m_fullStep1,
-            "<b>Etapa 1 - Detección de Esquinas y Cuadrilátero de la Placa:</b> "
-            "Se identifican los 4 vértices exteriores (P1..P4) de la protoboard y sus diagonales de control "
-            "para estimar la inclinación y distorsión proyectiva respecto al plano de la cámara."
+            "<b>Etapa 1 - Detección de Esquinas:</b> "
+            "Identificación de los 4 vértices exteriores (P1..P4) de la protoboard."
         ),
         "1. Perspectiva"
     );
@@ -123,10 +141,8 @@ void GridCalibrationDialog::setupUi()
     m_tabWidget->addTab(
         createSinglePage(
             m_fullStep2,
-            "<b>Etapa 2 - Calibración Geométrica mediante Homografía Planar:</b> "
-            "A partir de las correspondencias P1..P4 se calcula la matriz de transformación proyectiva H (3x3) "
-            "con <code>cv::getPerspectiveTransform</code> y se aplica <code>cv::warpPerspective</code>. "
-            "Se establece la escala física usando el paso estándar entre pines (2.54 mm)."
+            "<b>Etapa 2 - Homografía Planar:</b> "
+            "Cálculo de la matriz proyectiva H (3x3) y rectificación métrica (paso 2.54 mm)."
         ),
         "2. Rectificación"
     );
@@ -134,10 +150,8 @@ void GridCalibrationDialog::setupUi()
     m_tabWidget->addTab(
         createSinglePage(
             m_fullStep3,
-            "<b>Etapa 3 - Detección Morfológica de Agujeros (Pines):</b> "
-            "Se aplica una transformación morfológica <i>Black-Hat</i> (<code>cv::MORPH_BLACKHAT</code>) "
-            "seguida de umbralización y filtrado de contornos para localizar "
-            "los centroides (x, y) de cada cavidad de inserción."
+            "<b>Etapa 3 - Detección de Pines:</b> "
+            "Transformación morfológica Black-Hat y localización de cavidades."
         ),
         "3. Pines"
     );
@@ -145,10 +159,8 @@ void GridCalibrationDialog::setupUi()
     m_tabWidget->addTab(
         createSinglePage(
             m_fullStep4,
-            "<b>Etapa 4 - Reconstrucción de Grilla Lógica y Nodos Eléctricos:</b> "
-            "Se ajusta la malla regular sobre el plano rectificado mapeando las 35 columnas verticales, "
-            "las 10 filas (A-E superiores y F-J inferiores separadas por el canal central) y los 4 buses "
-            "horizontales de alimentación (VCC / GND)."
+            "<b>Etapa 4 - Grilla Lógica y Nodos:</b> "
+            "Mapeo de 35 columnas, 10 filas (A-E y F-J) y 4 rieles de alimentación."
         ),
         "4. Grilla y Nodos"
     );
@@ -157,7 +169,7 @@ void GridCalibrationDialog::setupUi()
 
     // Panel derecho de Parámetros de Calibración
     auto* rightGroup = new QGroupBox("Parámetros de Calibración");
-    rightGroup->setMinimumWidth(270);
+    rightGroup->setMinimumWidth(275);
     rightGroup->setMaximumWidth(320);
     auto* rightLayout = new QVBoxLayout(rightGroup);
 
@@ -182,28 +194,52 @@ void GridCalibrationDialog::setupUi()
     rightLayout->addWidget(m_txtHomography);
 
     auto* lblLegend = new QLabel(
-        "<b>Leyenda de Grilla (Etapa 4):</b><br>"
-        "• <span style='color:#00a83f;'><b>Verde (A-E):</b></span> Nodos sup. (5 pines/col)<br>"
-        "• <span style='color:#d48800;'><b>Ámbar (F-J):</b></span> Nodos inf. (5 pines/col)<br>"
-        "• <span style='color:#d32f2f;'><b>Rojo/Azul:</b></span> Buses (+VCC / -GND)"
+        "<b>Referencias (Etapa 4):</b><br>"
+        "- Verde (A-E): Pistas superiores<br>"
+        "- Ámbar (F-J): Pistas inferiores<br>"
+        "- Rojo / Azul: Buses (+VCC / -GND)"
     );
     lblLegend->setWordWrap(true);
     lblLegend->setStyleSheet(
-        "background-color: #f5f7fa; border: 1px solid #d0d7de; "
-        "border-radius: 4px; padding: 6px; font-size: 11px;"
+        "background-color: #ffffff; border: 1px solid #bfbfbf; padding: 6px;"
     );
     rightLayout->addWidget(lblLegend);
 
     bodyLayout->addWidget(rightGroup, 1);
     mainLayout->addLayout(bodyLayout, 1);
 
-    // Conexiones
     connect(m_chkSimulatePerspective, &QCheckBox::toggled,
             this, &GridCalibrationDialog::onTogglePerspectiveSimulation);
     connect(m_btnRecalculate, &QPushButton::clicked,
             this, &GridCalibrationDialog::refreshCalibration);
     connect(m_tabWidget, &QTabWidget::currentChanged,
             this, &GridCalibrationDialog::onTabChanged);
+}
+
+bool GridCalibrationDialog::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::MouseButtonPress) {
+        auto* mouseEv = static_cast<QMouseEvent*>(event);
+        if (mouseEv->button() == Qt::LeftButton) {
+            if (watched == m_quadStep1) {
+                m_tabWidget->setCurrentIndex(1);
+                return true;
+            }
+            if (watched == m_quadStep2) {
+                m_tabWidget->setCurrentIndex(2);
+                return true;
+            }
+            if (watched == m_quadStep3) {
+                m_tabWidget->setCurrentIndex(3);
+                return true;
+            }
+            if (watched == m_quadStep4) {
+                m_tabWidget->setCurrentIndex(4);
+                return true;
+            }
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void GridCalibrationDialog::refreshCalibration()
@@ -222,11 +258,11 @@ void GridCalibrationDialog::refreshCalibration()
         m_tableMetrics->setItem(row, 1, new QTableWidgetItem(val));
     };
 
-    setRow(0, "Estado", m_lastResult.success ? "CALIBRADO (OK)" : "ERROR");
+    setRow(0, "Estado", m_lastResult.success ? "Calibrado" : "Error");
     setRow(1, "Resolución Canónica", "800 x 500 px");
     setRow(2, "Ángulo Corregido", QString::number(m_lastResult.rotationAngle_deg, 'f', 2) + "°");
-    setRow(3, "Paso Horiz. (ΔX)", QString("%1 px (2.54 mm)").arg(m_lastResult.pitchX_px, 0, 'f', 1));
-    setRow(4, "Paso Vert. (ΔY)", QString("%1 px (3.18 mm)").arg(m_lastResult.pitchY_px, 0, 'f', 1));
+    setRow(3, "Paso Horiz. (dX)", QString("%1 px (2.54 mm)").arg(m_lastResult.pitchX_px, 0, 'f', 1));
+    setRow(4, "Paso Vert. (dY)", QString("%1 px (3.18 mm)").arg(m_lastResult.pitchY_px, 0, 'f', 1));
     setRow(5, "Escala Métrica", QString("%1 px/mm").arg(m_lastResult.scale_px_per_mm, 0, 'f', 2));
     setRow(6, "Pines Detectados", QString("%1 cavidades").arg(m_lastResult.detectedHolesCount));
     setRow(7, "Grilla",
@@ -273,13 +309,11 @@ void GridCalibrationDialog::updateImagesDisplay()
         return;
     }
 
-    // Actualizar vista 2x2
     setScaledPixmap(m_quadStep1, m_lastResult.step1PerspectiveInput);
     setScaledPixmap(m_quadStep2, m_lastResult.step2RectifiedBoard);
     setScaledPixmap(m_quadStep3, m_lastResult.step3HoleSegmentation);
     setScaledPixmap(m_quadStep4, m_lastResult.step4GridAndNodesMap);
 
-    // Actualizar vistas individuales ampliadas
     setScaledPixmap(m_fullStep1, m_lastResult.step1PerspectiveInput);
     setScaledPixmap(m_fullStep2, m_lastResult.step2RectifiedBoard);
     setScaledPixmap(m_fullStep3, m_lastResult.step3HoleSegmentation);

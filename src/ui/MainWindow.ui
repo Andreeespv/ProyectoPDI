@@ -6,79 +6,170 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>1220</width>
-    <height>740</height>
+    <width>1280</width>
+    <height>780</height>
    </rect>
   </property>
+  <property name="minimumSize">
+   <size>
+    <width>1020</width>
+    <height>640</height>
+   </size>
+  </property>
+  <property name="acceptDrops">
+   <bool>true</bool>
+  </property>
   <property name="windowTitle">
-   <string>PDI - Analizador de Protoboard y Cajas de Componentes (Roboflow + OpenCV)</string>
+   <string>Analizador de Protoboard</string>
   </property>
   <widget class="QWidget" name="centralwidget">
-   <layout class="QHBoxLayout" name="horizontalLayoutMain" stretch="2,3">
+   <layout class="QVBoxLayout" name="verticalLayoutRoot" stretch="0,1">
+    <property name="spacing">
+     <number>8</number>
+    </property>
+    <property name="leftMargin">
+     <number>8</number>
+    </property>
+    <property name="topMargin">
+     <number>8</number>
+    </property>
+    <property name="rightMargin">
+     <number>8</number>
+    </property>
+    <property name="bottomMargin">
+     <number>8</number>
+    </property>
     <item>
-     <widget class="QGroupBox" name="groupControlPanel">
-      <property name="title">
-       <string>Gestión de Cajas, Consultas y Topología (Roboflow YOLOv8)</string>
+     <widget class="QFrame" name="frameTopWorkflow">
+      <property name="frameShape">
+       <enum>QFrame::StyledPanel</enum>
       </property>
-      <layout class="QVBoxLayout" name="verticalLayoutControl">
+      <layout class="QVBoxLayout" name="verticalLayoutTopBar">
+       <property name="spacing">
+        <number>6</number>
+       </property>
+       <property name="leftMargin">
+        <number>8</number>
+       </property>
+       <property name="topMargin">
+        <number>6</number>
+       </property>
+       <property name="rightMargin">
+        <number>8</number>
+       </property>
+       <property name="bottomMargin">
+        <number>6</number>
+       </property>
        <item>
-        <widget class="QLabel" name="labelBoxSelect">
-         <property name="text">
-          <string>1. Caja de Componentes Activa (origen de la tabla):</string>
+        <layout class="QHBoxLayout" name="horizontalLayoutToolbar">
+         <property name="spacing">
+          <number>6</number>
          </property>
-        </widget>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="horizontalLayoutBox">
          <item>
-          <widget class="QComboBox" name="comboBoxes"/>
-         </item>
-         <item>
-          <widget class="QPushButton" name="btnNewBox">
+          <widget class="QLabel" name="labelBoxSelect">
            <property name="text">
-            <string>+ Nueva Caja</string>
+            <string>Caja:</string>
            </property>
           </widget>
          </item>
-        </layout>
-       </item>
-       <item>
-        <widget class="QLabel" name="labelRoboflowSelect">
-         <property name="text">
-          <string>2. Dataset Roboflow Local (dataset/roboflow_breadboard):</string>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QComboBox" name="comboRoboflowSamples"/>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="horizontalLayoutButtons">
+         <item>
+          <widget class="QComboBox" name="comboBoxes">
+           <property name="minimumSize">
+            <size>
+             <width>200</width>
+             <height>0</height>
+            </size>
+           </property>
+           <property name="toolTip">
+            <string>Caja activa de inventario</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnNewBox">
+           <property name="toolTip">
+            <string>Crear nueva caja</string>
+           </property>
+           <property name="text">
+            <string>Nueva...</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnDeleteBox">
+           <property name="toolTip">
+            <string>Eliminar la caja actual</string>
+           </property>
+           <property name="text">
+            <string>Eliminar</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="Line" name="lineSep1">
+           <property name="orientation">
+            <enum>Qt::Vertical</enum>
+           </property>
+          </widget>
+         </item>
          <item>
           <widget class="QPushButton" name="btnLoadPhoto">
+           <property name="toolTip">
+            <string>Seleccionar imagen de protoboard desde el computador (Ctrl+O)</string>
+           </property>
            <property name="text">
             <string>Cargar Foto...</string>
            </property>
           </widget>
          </item>
          <item>
-          <widget class="QPushButton" name="btnDemoBoard">
+          <widget class="QLabel" name="labelCurrentImageInfo">
            <property name="text">
-            <string>Generar Demo</string>
+            <string>Sin imagen cargada</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <spacer name="horizontalSpacerToolbar">
+           <property name="orientation">
+            <enum>Qt::Horizontal</enum>
+           </property>
+           <property name="sizeHint" stdset="0">
+            <size>
+             <width>20</width>
+             <height>20</height>
+            </size>
+           </property>
+          </spacer>
+         </item>
+         <item>
+          <widget class="QLabel" name="labelBoxSummary">
+           <property name="text">
+            <string>0 fotos | 0 componentes</string>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="Line" name="lineSep2">
+           <property name="orientation">
+            <enum>Qt::Vertical</enum>
            </property>
           </widget>
          </item>
          <item>
           <widget class="QPushButton" name="btnAnalyze">
+           <property name="toolTip">
+            <string>Analizar la imagen actual y guardar resultados en la caja (F5)</string>
+           </property>
            <property name="text">
-            <string>Analizar y Guardar</string>
+            <string>Analizar</string>
            </property>
           </widget>
          </item>
          <item>
           <widget class="QPushButton" name="btnExport">
            <property name="toolTip">
-            <string>Exportar reporte de componentes, conexiones y topología de nodos (CSV / JSON / SPICE)</string>
+            <string>Exportar resultados (JSON, CSV, SPICE o PNG) (Ctrl+E)</string>
            </property>
            <property name="text">
             <string>Exportar...</string>
@@ -87,142 +178,323 @@
          </item>
         </layout>
        </item>
-       <item>
-        <widget class="QLabel" name="labelPhotosHistory">
-         <property name="text">
-          <string>Fotos registradas en esta Caja:</string>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QListWidget" name="listPhotos">
-         <property name="maximumSize">
-          <size>
-           <width>16777215</width>
-           <height>90</height>
-          </size>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QLabel" name="labelComponentsTable">
-         <property name="text">
-          <string>Consulta de Componentes Reconocidos y Nodos:</string>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <layout class="QHBoxLayout" name="horizontalLayoutQuery">
-         <item>
-          <widget class="QComboBox" name="comboTypeFilter">
-           <property name="toolTip">
-            <string>Filtrar por tipo de componente</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QLineEdit" name="lineEditNodeQuery">
-           <property name="placeholderText">
-            <string>Consultar pin o nodo (ej. C11, TOP_COL_11, BUS+)...</string>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <widget class="QPushButton" name="btnClearQuery">
-           <property name="text">
-            <string>Limpiar</string>
-           </property>
-          </widget>
-         </item>
-        </layout>
-       </item>
-       <item>
-        <widget class="QTableWidget" name="tableComponents">
-         <property name="alternatingRowColors">
-          <bool>true</bool>
-         </property>
-         <property name="selectionBehavior">
-          <enum>QAbstractItemView::SelectRows</enum>
-         </property>
-         <column>
-          <property name="text">
-           <string>Etiqueta</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>Tipo</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>Pin A</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>Pin B</string>
-          </property>
-         </column>
-         <column>
-          <property name="text">
-           <string>Confianza</string>
-          </property>
-         </column>
-        </widget>
-       </item>
-       <item>
-        <widget class="QLabel" name="labelConnections">
-         <property name="text">
-          <string>Topología de Nodos Eléctricos y Conexiones (doble clic para filtrar nodo):</string>
-         </property>
-        </widget>
-       </item>
-       <item>
-        <widget class="QListWidget" name="listConnections">
-         <property name="maximumSize">
-          <size>
-           <width>16777215</width>
-           <height>125</height>
-          </size>
-         </property>
-        </widget>
-       </item>
       </layout>
      </widget>
     </item>
     <item>
-     <widget class="QTabWidget" name="tabViewer">
-      <property name="currentIndex">
-       <number>0</number>
+     <layout class="QHBoxLayout" name="horizontalLayoutWorkspace" stretch="5,6">
+      <property name="spacing">
+       <number>8</number>
       </property>
-      <widget class="QWidget" name="tabMainCanvas">
-       <attribute name="title">
-        <string>Visor de Protoboard</string>
-       </attribute>
-       <layout class="QVBoxLayout" name="verticalLayoutViewer">
-        <item>
-         <widget class="QLabel" name="labelImageCanvas">
-          <property name="minimumSize">
-           <size>
-            <width>600</width>
-            <height>480</height>
-           </size>
-          </property>
-          <property name="styleSheet">
-           <string notr="true">background-color: #1e1e1e; color: #cccccc; border: 1px solid #444444; border-radius: 4px;</string>
-          </property>
-          <property name="text">
-           <string>Selecciona una muestra del Dataset Roboflow o carga una foto de protoboard</string>
-          </property>
-          <property name="alignment">
-           <set>Qt::AlignCenter</set>
-          </property>
-         </widget>
-        </item>
-       </layout>
-      </widget>
-     </widget>
+      <item>
+       <widget class="QGroupBox" name="groupControlPanel">
+        <property name="title">
+         <string>Componentes y Conexiones</string>
+        </property>
+        <layout class="QVBoxLayout" name="verticalLayoutControl" stretch="0,3,2">
+         <property name="spacing">
+          <number>6</number>
+         </property>
+         <property name="leftMargin">
+          <number>8</number>
+         </property>
+         <property name="topMargin">
+          <number>8</number>
+         </property>
+         <property name="rightMargin">
+          <number>8</number>
+         </property>
+         <property name="bottomMargin">
+          <number>8</number>
+         </property>
+         <item>
+          <layout class="QHBoxLayout" name="horizontalLayoutQuery" stretch="0,0,1,0">
+           <property name="spacing">
+            <number>6</number>
+           </property>
+           <item>
+            <widget class="QLabel" name="labelFilterType">
+             <property name="text">
+              <string>Tipo:</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QComboBox" name="comboTypeFilter">
+             <property name="toolTip">
+              <string>Filtrar por tipo de componente</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLineEdit" name="lineEditNodeQuery">
+             <property name="placeholderText">
+              <string>Filtrar por componente, valor o pin (ej. R1, 220, C11)...</string>
+             </property>
+             <property name="clearButtonEnabled">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="btnClearQuery">
+             <property name="text">
+              <string>Limpiar</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <widget class="QTableWidget" name="tableComponents">
+           <property name="alternatingRowColors">
+            <bool>true</bool>
+           </property>
+           <property name="selectionMode">
+            <enum>QAbstractItemView::SingleSelection</enum>
+           </property>
+           <property name="selectionBehavior">
+            <enum>QAbstractItemView::SelectRows</enum>
+           </property>
+           <column>
+            <property name="text">
+             <string>Componente</string>
+            </property>
+           </column>
+           <column>
+            <property name="text">
+             <string>Tipo</string>
+            </property>
+           </column>
+           <column>
+            <property name="text">
+             <string>Valor</string>
+            </property>
+           </column>
+           <column>
+            <property name="text">
+             <string>Conexiones</string>
+            </property>
+           </column>
+          </widget>
+         </item>
+         <item>
+          <widget class="QTabWidget" name="tabBottomInspector">
+           <property name="currentIndex">
+            <number>0</number>
+           </property>
+           <widget class="QWidget" name="tabTopologyPage">
+            <attribute name="title">
+             <string>Conexiones y Nodos</string>
+            </attribute>
+            <layout class="QVBoxLayout" name="verticalLayoutTopologyPage">
+             <property name="spacing">
+              <number>4</number>
+             </property>
+             <property name="leftMargin">
+              <number>4</number>
+             </property>
+             <property name="topMargin">
+              <number>4</number>
+             </property>
+             <property name="rightMargin">
+              <number>4</number>
+             </property>
+             <property name="bottomMargin">
+              <number>4</number>
+             </property>
+             <item>
+              <widget class="QListWidget" name="listConnections"/>
+             </item>
+            </layout>
+           </widget>
+           <widget class="QWidget" name="tabPhotosHistoryPage">
+            <attribute name="title">
+             <string>Fotos Guardadas</string>
+            </attribute>
+            <layout class="QVBoxLayout" name="verticalLayoutHistoryPage">
+             <property name="spacing">
+              <number>4</number>
+             </property>
+             <property name="leftMargin">
+              <number>4</number>
+             </property>
+             <property name="topMargin">
+              <number>4</number>
+             </property>
+             <property name="rightMargin">
+              <number>4</number>
+             </property>
+             <property name="bottomMargin">
+              <number>4</number>
+             </property>
+             <item>
+              <layout class="QHBoxLayout" name="horizontalLayoutPhotosHeader">
+               <item>
+                <widget class="QLabel" name="labelPhotosHistory">
+                 <property name="text">
+                  <string>Registros en la caja actual:</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <spacer name="horizontalSpacerPhotos">
+                 <property name="orientation">
+                  <enum>Qt::Horizontal</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>20</width>
+                   <height>20</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="btnDeletePhoto">
+                 <property name="text">
+                  <string>Quitar Foto</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <widget class="QListWidget" name="listPhotos"/>
+             </item>
+            </layout>
+           </widget>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+      <item>
+       <widget class="QGroupBox" name="groupViewerPanel">
+        <property name="title">
+         <string>Visor de Protoboard</string>
+        </property>
+        <layout class="QVBoxLayout" name="verticalLayoutViewer" stretch="0,1,0">
+         <property name="spacing">
+          <number>6</number>
+         </property>
+         <property name="leftMargin">
+          <number>8</number>
+         </property>
+         <property name="topMargin">
+          <number>8</number>
+         </property>
+         <property name="rightMargin">
+          <number>8</number>
+         </property>
+         <property name="bottomMargin">
+          <number>8</number>
+         </property>
+         <item>
+          <layout class="QHBoxLayout" name="horizontalLayoutViewerToolbar">
+           <property name="spacing">
+            <number>8</number>
+           </property>
+           <item>
+            <widget class="QLabel" name="labelViewerHint">
+             <property name="text">
+              <string>Clic sobre un componente para seleccionarlo</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="horizontalSpacerViewer">
+             <property name="orientation">
+              <enum>Qt::Horizontal</enum>
+             </property>
+             <property name="sizeHint" stdset="0">
+              <size>
+               <width>20</width>
+               <height>20</height>
+              </size>
+             </property>
+            </spacer>
+           </item>
+           <item>
+            <widget class="QCheckBox" name="chkShowOriginal">
+             <property name="text">
+              <string>Mostrar imagen original</string>
+             </property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QPushButton" name="btnClearSelection">
+             <property name="text">
+              <string>Quitar selección</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </item>
+         <item>
+          <widget class="QLabel" name="labelImageCanvas">
+           <property name="minimumSize">
+            <size>
+             <width>580</width>
+             <height>420</height>
+            </size>
+           </property>
+           <property name="text">
+            <string>Sin imagen cargada. Use 'Cargar Foto...' (Ctrl+O) o arrastre un archivo aquí.</string>
+           </property>
+           <property name="alignment">
+            <set>Qt::AlignCenter</set>
+           </property>
+          </widget>
+         </item>
+         <item>
+          <widget class="QFrame" name="frameSelectedComponentCard">
+           <property name="frameShape">
+            <enum>QFrame::StyledPanel</enum>
+           </property>
+           <layout class="QVBoxLayout" name="verticalLayoutSelectedCard">
+            <property name="spacing">
+             <number>3</number>
+            </property>
+            <property name="leftMargin">
+             <number>8</number>
+            </property>
+            <property name="topMargin">
+             <number>6</number>
+            </property>
+            <property name="rightMargin">
+             <number>8</number>
+            </property>
+            <property name="bottomMargin">
+             <number>6</number>
+            </property>
+            <item>
+             <widget class="QLabel" name="labelSelectedComponentDetail">
+              <property name="text">
+               <string>Selección: ninguno</string>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QLabel" name="labelColorLegend">
+              <property name="text">
+               <string>Leyenda de clases: Resistencia | LED | Condensador | Circuito Integrado | Cable Puente | Diodo</string>
+              </property>
+              <property name="wordWrap">
+               <bool>true</bool>
+              </property>
+             </widget>
+            </item>
+           </layout>
+          </widget>
+         </item>
+        </layout>
+       </widget>
+      </item>
+     </layout>
     </item>
    </layout>
   </widget>
@@ -231,28 +503,68 @@
     <rect>
      <x>0</x>
      <y>0</y>
-     <width>1220</width>
+     <width>1280</width>
      <height>22</height>
     </rect>
    </property>
    <widget class="QMenu" name="menuArchivo">
     <property name="title">
-     <string>&amp;Archivo / Exportación</string>
+     <string>&amp;Archivo y Exportación</string>
     </property>
+    <addaction name="actionLoadPhoto"/>
+    <addaction name="separator"/>
     <addaction name="actionExportReport"/>
     <addaction name="separator"/>
     <addaction name="actionExportCsv"/>
     <addaction name="actionExportJson"/>
     <addaction name="actionExportSpice"/>
+    <addaction name="actionExportImage"/>
     <addaction name="separator"/>
     <addaction name="actionExit"/>
    </widget>
+   <widget class="QMenu" name="menuDiagnostico">
+    <property name="title">
+     <string>&amp;Diagnóstico</string>
+    </property>
+    <addaction name="actionOpenCalibration"/>
+   </widget>
+   <widget class="QMenu" name="menuMotorIA">
+    <property name="title">
+     <string>&amp;Motor de IA y Análisis</string>
+    </property>
+    <addaction name="actionAnalyzeNow"/>
+    <addaction name="actionAutoPreview"/>
+    <addaction name="separator"/>
+    <addaction name="actionModeAuto"/>
+    <addaction name="actionModeOnnx"/>
+    <addaction name="actionModeDataset"/>
+    <addaction name="actionModeOpenCV"/>
+    <addaction name="separator"/>
+    <addaction name="actionSetConfidence"/>
+   </widget>
+   <widget class="QMenu" name="menuAyuda">
+    <property name="title">
+     <string>A&amp;yuda</string>
+    </property>
+    <addaction name="actionQuickHelp"/>
+   </widget>
    <addaction name="menuArchivo"/>
+   <addaction name="menuDiagnostico"/>
+   <addaction name="menuMotorIA"/>
+   <addaction name="menuAyuda"/>
   </widget>
   <widget class="QStatusBar" name="statusbar"/>
+  <action name="actionLoadPhoto">
+   <property name="text">
+    <string>Cargar Foto...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+O</string>
+   </property>
+  </action>
   <action name="actionExportReport">
    <property name="text">
-    <string>Exportar Topología y Reporte...</string>
+    <string>Exportar Reporte...</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+E</string>
@@ -273,12 +585,95 @@
     <string>Exportar Netlist SPICE (.cir)...</string>
    </property>
   </action>
+  <action name="actionExportImage">
+   <property name="text">
+    <string>Guardar Imagen Anotada (.png)...</string>
+   </property>
+  </action>
   <action name="actionExit">
    <property name="text">
     <string>Salir</string>
    </property>
    <property name="shortcut">
     <string>Ctrl+Q</string>
+   </property>
+  </action>
+  <action name="actionOpenCalibration">
+   <property name="text">
+    <string>Grilla y Calibración Geométrica (Homografía)...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+D</string>
+   </property>
+  </action>
+  <action name="actionAnalyzeNow">
+   <property name="text">
+    <string>Analizar y Guardar</string>
+   </property>
+   <property name="shortcut">
+    <string>F5</string>
+   </property>
+  </action>
+  <action name="actionAutoPreview">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="checked">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Vista Previa al Cargar Foto</string>
+   </property>
+  </action>
+  <action name="actionModeAuto">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="checked">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Automático (YOLOv8 ONNX / Dataset / OpenCV)</string>
+   </property>
+  </action>
+  <action name="actionModeOnnx">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Red Neuronal YOLOv8 ONNX</string>
+   </property>
+  </action>
+  <action name="actionModeDataset">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Etiquetas Dataset (.txt)</string>
+   </property>
+  </action>
+  <action name="actionModeOpenCV">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>OpenCV Clásico (Morfología + HSV)</string>
+   </property>
+  </action>
+  <action name="actionSetConfidence">
+   <property name="text">
+    <string>Sensibilidad de Detección (35%)...</string>
+   </property>
+   <property name="shortcut">
+    <string>Ctrl+U</string>
+   </property>
+  </action>
+  <action name="actionQuickHelp">
+   <property name="text">
+    <string>Acerca del Uso...</string>
+   </property>
+   <property name="shortcut">
+    <string>F1</string>
    </property>
   </action>
  </widget>

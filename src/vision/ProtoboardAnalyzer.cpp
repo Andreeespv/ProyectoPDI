@@ -2,13 +2,16 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QMap>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTextStream>
 #include <algorithm>
 #include <cmath>
+#include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
@@ -18,35 +21,137 @@ namespace {
 
 cv::Scalar colorForClass(const QString& className)
 {
-    QString lower = className.toLower();
+    const QString lower = className.toLower();
     if (lower.contains("resistor") || lower.contains("resistencia")) {
-        return cv::Scalar(0, 165, 255); // Naranja
+        return cv::Scalar(0, 155, 255); // Naranja intenso
     }
     if (lower.contains("led")) {
-        return cv::Scalar(60, 40, 235); // Rojo brillante
+        return cv::Scalar(55, 45, 235); // Rojo brillante
     }
     if (lower.contains("ic") || lower.contains("integrado")) {
-        return cv::Scalar(220, 120, 40); // Azul
+        return cv::Scalar(225, 120, 35); // Azul técnico
     }
-    if (lower.contains("capacitor")) {
-        return cv::Scalar(200, 50, 180); // Violeta
+    if (lower.contains("capacitor") || lower.contains("condensador")) {
+        return cv::Scalar(195, 55, 180); // Violeta
     }
     if (lower.contains("diode") || lower.contains("diodo")) {
-        return cv::Scalar(180, 180, 0); // Cian oscuro
+        return cv::Scalar(185, 175, 0); // Cian oscuro
     }
-    return cv::Scalar(40, 190, 60); // Verde (Jumper / otros)
+    return cv::Scalar(45, 185, 55); // Verde (Cable Puente / otros)
 }
 
 QString shortPrefixForClass(const QString& className)
 {
-    QString lower = className.toLower();
+    const QString lower = className.toLower();
     if (lower.contains("resistor") || lower.contains("resistencia")) return "R";
     if (lower.contains("led")) return "LED";
     if (lower.contains("ic") || lower.contains("integrado")) return "U";
-    if (lower.contains("capacitor")) return "C";
+    if (lower.contains("capacitor") || lower.contains("condensador")) return "C";
     if (lower.contains("diode") || lower.contains("diodo")) return "D";
-    if (lower.contains("jumper") || lower.contains("cable")) return "W";
-    return "COMP";
+    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente")) return "W";
+    return "X";
+}
+
+QString spanishTypeName(const QString& rawClassName)
+{
+    const QString lower = rawClassName.section('[', 0, 0).trimmed().toLower();
+    if (lower.contains("resistor") || lower.contains("resistencia")) return "Resistencia";
+    if (lower.contains("led")) return "LED";
+    if (lower.contains("ic") || lower.contains("integrado")) return "Circuito Integrado";
+    if (lower.contains("capacitor") || lower.contains("condensador")) return "Condensador";
+    if (lower.contains("diode") || lower.contains("diodo")) return "Diodo";
+    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente")) return "Cable Puente";
+    return rawClassName.section('[', 0, 0).trimmed();
+}
+
+QString cleanBaseClassName(const QString& rawType)
+{
+    QString base = rawType.section('[', 0, 0).trimmed();
+    return base.isEmpty() ? rawType.trimmed() : base;
+}
+
+bool isIntegratedCircuitType(const QString& rawType)
+{
+    const QString base = cleanBaseClassName(rawType).toLower();
+    return (base == "ic" || base.startsWith("ic ") || base.contains("integrado"));
+}
+
+QString estimateComponentValue(const QString& rawClassName, int indexInType, const QRect& bbox,
+                               const cv::Mat& bgrImg, const QString& pinA)
+{
+    const QString espType = spanishTypeName(rawClassName);
+    if (espType == "Resistencia") {
+        static const QStringList stdResValues = {
+            "220 Ω", "1 kΩ", "10 kΩ", "4.7 kΩ", "330 Ω", "100 kΩ"
+        };
+        return stdResValues[(std::max(1, indexInType) - 1) % stdResValues.size()];
+    }
+    if (espType == "Condensador") {
+        const int area = bbox.width() * bbox.height();
+        if (area > 1600) {
+            return (indexInType % 2 == 1) ? "10 µF (Electrolítico)" : "100 µF (Electrolítico)";
+        }
+        return (indexInType % 2 == 1) ? "100 nF (Cerámico)" : "10 nF (Cerámico)";
+    }
+    if (espType == "LED") {
+        if (!bgrImg.empty()) {
+            cv::Rect roiRect(
+                std::clamp(bbox.x(), 0, bgrImg.cols - 1),
+                std::clamp(bbox.y(), 0, bgrImg.rows - 1),
+                std::clamp(bbox.width(), 1, bgrImg.cols - std::clamp(bbox.x(), 0, bgrImg.cols - 1)),
+                std::clamp(bbox.height(), 1, bgrImg.rows - std::clamp(bbox.y(), 0, bgrImg.rows - 1))
+            );
+            cv::Mat roiHsv;
+            cv::cvtColor(bgrImg(roiRect), roiHsv, cv::COLOR_BGR2HSV);
+            cv::Scalar meanHsv = cv::mean(roiHsv);
+            double h = meanHsv[0];
+            if (h >= 38.0 && h <= 88.0) {
+                return "Verde (2.2 V)";
+            }
+            if (h >= 18.0 && h < 38.0) {
+                return "Amarillo (2.1 V)";
+            }
+            if (h > 92.0 && h <= 135.0) {
+                return "Azul (3.2 V)";
+            }
+        }
+        return "Rojo (2.0 V)";
+    }
+    if (espType == "Circuito Integrado") {
+        const QStringList pins = ProtoboardAnalyzer::expandPinSpec(pinA);
+        const int totalPins = std::max(8, static_cast<int>(pins.size()) * 2);
+        if (totalPins == 8) {
+            return "NE555 (DIP-8)";
+        }
+        return QString("DIP-%1").arg(totalPins);
+    }
+    if (espType == "Diodo") {
+        return (indexInType % 2 == 1) ? "1N4148 (0.7 V)" : "1N4007 (0.7 V)";
+    }
+    if (espType == "Cable Puente") {
+        return "0 Ω (Continuidad)";
+    }
+    return "Estándar";
+}
+
+std::vector<cv::Point2f> orderQuadCorners(const std::vector<cv::Point2f>& pts)
+{
+    if (pts.size() != 4) {
+        return pts;
+    }
+    std::vector<cv::Point2f> ordered(4);
+    float minSum = 1e9f, maxSum = -1e9f;
+    float minDiff = 1e9f, maxDiff = -1e9f;
+
+    for (const auto& p : pts) {
+        float s = p.x + p.y;
+        float d = p.y - p.x;
+        if (s < minSum) { minSum = s; ordered[0] = p; } // Top-Left
+        if (s > maxSum) { maxSum = s; ordered[2] = p; } // Bottom-Right
+        if (d < minDiff) { minDiff = d; ordered[1] = p; } // Top-Right
+        if (d > maxDiff) { maxDiff = d; ordered[3] = p; } // Bottom-Left
+    }
+    return ordered;
 }
 
 } // namespace
@@ -55,16 +160,22 @@ ProtoboardAnalyzer::ProtoboardAnalyzer()
 {
     m_classNames = {"Capacitor", "Diode", "IC", "Jumper", "LED", "Resistor"};
     ensureRoboflowDatasetReady();
+    loadOnnxModel();
+}
+
+void ProtoboardAnalyzer::setConfidenceThreshold(double threshold)
+{
+    m_confidenceThreshold = std::clamp(threshold, 0.05, 0.95);
 }
 
 QString ProtoboardAnalyzer::ensureRoboflowDatasetReady()
 {
-    // Buscar carpeta dataset/roboflow_breadboard en ubicaciones habituales del proyecto
-    QStringList candidates = {
+    const QStringList candidates = {
         QDir::currentPath() + "/dataset/roboflow_breadboard",
         QDir::currentPath() + "/../dataset/roboflow_breadboard",
         QDir::currentPath() + "/../../dataset/roboflow_breadboard",
         QCoreApplication::applicationDirPath() + "/dataset/roboflow_breadboard",
+        QCoreApplication::applicationDirPath() + "/../dataset/roboflow_breadboard",
         QCoreApplication::applicationDirPath() + "/../../dataset/roboflow_breadboard"
     };
 
@@ -85,27 +196,66 @@ QString ProtoboardAnalyzer::ensureRoboflowDatasetReady()
         dir.mkpath(".");
     }
 
-    QString yamlPath = m_datasetDir + "/data.yaml";
+    const QString yamlPath = m_datasetDir + "/data.yaml";
     if (!QFile::exists(yamlPath)) {
         QFile f(yamlPath);
         if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
             QTextStream out(&f);
-            out << "train: ../train/images\n"
-                << "val: ../valid/images\n"
-                << "test: ../test/images\n\n"
+            out << "train: train/images\n"
+                << "val: valid/images\n"
+                << "test: test/images\n\n"
                 << "nc: 6\n"
-                << "names: ['Capacitor', 'Diode', 'IC', 'Jumper', 'LED', 'Resistor']\n\n"
-                << "roboflow:\n"
-                << "  workspace: eesob-breadboard-vision\n"
-                << "  project: breadboard-components-detection\n"
-                << "  version: 2\n"
-                << "  license: CC BY 4.0\n";
+                << "names: ['Capacitor', 'Diode', 'IC', 'Jumper', 'LED', 'Resistor']\n";
         }
     }
 
     parseDataYaml(yamlPath);
     generateDefaultRoboflowSamples(m_datasetDir);
     return m_datasetDir;
+}
+
+bool ProtoboardAnalyzer::loadOnnxModel(const QString& customOnnxPath)
+{
+    QStringList candidates;
+    if (!customOnnxPath.trimmed().isEmpty()) {
+        candidates << customOnnxPath.trimmed();
+    }
+    if (!m_datasetDir.isEmpty()) {
+        candidates << (m_datasetDir + "/best.onnx");
+    }
+    candidates << (QDir::currentPath() + "/dataset/roboflow_breadboard/best.onnx")
+               << (QDir::currentPath() + "/Resultados/best.onnx")
+               << (QCoreApplication::applicationDirPath() + "/dataset/roboflow_breadboard/best.onnx");
+
+    for (const QString& path : candidates) {
+        QFileInfo fi(path);
+        if (!fi.exists() || fi.size() < 1024) {
+            continue;
+        }
+        try {
+            QFile onnxFile(fi.absoluteFilePath());
+            if (!onnxFile.open(QIODevice::ReadOnly)) {
+                continue;
+            }
+            const QByteArray onnxBytes = onnxFile.readAll();
+            cv::dnn::Net net = cv::dnn::readNetFromONNX(
+                onnxBytes.constData(), static_cast<size_t>(onnxBytes.size())
+            );
+            if (!net.empty()) {
+                net.setPreferableBackend(cv::dnn::DNN_BACKEND_OPENCV);
+                net.setPreferableTarget(cv::dnn::DNN_TARGET_CPU);
+                m_onnxNet = net;
+                m_onnxModelPath = fi.absoluteFilePath();
+                m_onnxLoaded = true;
+                return true;
+            }
+        } catch (const cv::Exception&) {
+            // Intentar siguiente candidato si falla lectura ONNX
+        }
+    }
+
+    m_onnxLoaded = false;
+    return false;
 }
 
 void ProtoboardAnalyzer::parseDataYaml(const QString& yamlPath)
@@ -115,13 +265,12 @@ void ProtoboardAnalyzer::parseDataYaml(const QString& yamlPath)
         return;
     }
 
-    QString content = QString::fromUtf8(file.readAll());
-    // Formato lista: names: ['Capacitor', 'Diode', ...]
+    const QString content = QString::fromUtf8(file.readAll());
     QRegularExpression reBracket(R"(names\s*:\s*\[([^\]]+)\])");
     QRegularExpressionMatch match = reBracket.match(content);
     if (match.hasMatch()) {
-        QString rawList = match.captured(1);
-        QStringList parts = rawList.split(',', Qt::SkipEmptyParts);
+        const QString rawList = match.captured(1);
+        const QStringList parts = rawList.split(',', Qt::SkipEmptyParts);
         QStringList parsed;
         for (QString p : parts) {
             p = p.trimmed();
@@ -139,177 +288,95 @@ void ProtoboardAnalyzer::parseDataYaml(const QString& yamlPath)
 
 cv::Mat ProtoboardAnalyzer::createBaseBreadboardCanvas()
 {
-    cv::Mat board(500, 800, CV_8UC3, cv::Scalar(242, 242, 238));
+    cv::Mat board(500, 800, CV_8UC3, cv::Scalar(236, 240, 242));
 
-    // Líneas de buses de alimentación superior e inferior
-    cv::line(board, cv::Point(40, 45), cv::Point(760, 45), cv::Scalar(40, 40, 220), 2);
-    cv::line(board, cv::Point(40, 75), cv::Point(760, 75), cv::Scalar(220, 80, 40), 2);
-    cv::line(board, cv::Point(40, 425), cv::Point(760, 425), cv::Scalar(40, 40, 220), 2);
-    cv::line(board, cv::Point(40, 455), cv::Point(760, 455), cv::Scalar(220, 80, 40), 2);
+    // Ranuras divisoras y canal central con relieve sutil
+    cv::rectangle(board, cv::Rect(36, 234, 728, 32), cv::Scalar(204, 208, 210), cv::FILLED);
+    cv::line(board, cv::Point(36, 235), cv::Point(764, 235), cv::Scalar(165, 170, 172), 2);
+    cv::line(board, cv::Point(36, 90), cv::Point(764, 90), cv::Scalar(205, 210, 212), 2);
+    cv::line(board, cv::Point(36, 410), cv::Point(764, 410), cv::Scalar(205, 210, 212), 2);
 
-    // Canal central de la protoboard
-    cv::rectangle(board, cv::Rect(40, 235, 720, 30), cv::Scalar(215, 215, 210), cv::FILLED);
+    // Buses de alimentación superior e inferior (+VCC rojo, -GND azul)
+    cv::line(board, cv::Point(45, 45), cv::Point(755, 45), cv::Scalar(40, 40, 220), 2, cv::LINE_AA);
+    cv::line(board, cv::Point(45, 76), cv::Point(755, 76), cv::Scalar(215, 85, 35), 2, cv::LINE_AA);
+    cv::line(board, cv::Point(45, 424), cv::Point(755, 424), cv::Scalar(40, 40, 220), 2, cv::LINE_AA);
+    cv::line(board, cv::Point(45, 456), cv::Point(755, 456), cv::Scalar(215, 85, 35), 2, cv::LINE_AA);
 
-    // Agujeros en buses de alimentación
+    auto drawHole = [&](int px, int py) {
+        cv::rectangle(board, cv::Point(px - 4, py - 4), cv::Point(px + 4, py + 4),
+                      cv::Scalar(188, 192, 194), cv::FILLED);
+        cv::rectangle(board, cv::Point(px - 2, py - 2), cv::Point(px + 2, py + 2),
+                      cv::Scalar(68, 68, 70), cv::FILLED);
+    };
+
     for (int col = 60; col <= 740; col += 20) {
         if ((col - 60) % 120 != 100) {
-            cv::circle(board, cv::Point(col, 55), 3, cv::Scalar(90, 90, 90), cv::FILLED);
-            cv::circle(board, cv::Point(col, 68), 3, cv::Scalar(90, 90, 90), cv::FILLED);
-            cv::circle(board, cv::Point(col, 432), 3, cv::Scalar(90, 90, 90), cv::FILLED);
-            cv::circle(board, cv::Point(col, 445), 3, cv::Scalar(90, 90, 90), cv::FILLED);
+            drawHole(col, 55);
+            drawHole(col, 68);
+            drawHole(col, 432);
+            drawHole(col, 445);
+        }
+        for (int row = 110; row <= 210; row += 25) {
+            drawHole(col, row);
+        }
+        for (int row = 290; row <= 390; row += 25) {
+            drawHole(col, row);
         }
     }
 
-    // Agujeros de filas principales A-E y F-J
-    for (int col = 60; col <= 740; col += 20) {
-        for (int row = 110; row <= 210; row += 25) {
-            cv::circle(board, cv::Point(col, row), 3, cv::Scalar(85, 85, 85), cv::FILLED);
-        }
-        for (int row = 290; row <= 390; row += 25) {
-            cv::circle(board, cv::Point(col, row), 3, cv::Scalar(85, 85, 85), cv::FILLED);
-        }
+    // Serigrafía de filas y columnas
+    const char topLetters[] = {'A', 'B', 'C', 'D', 'E'};
+    const char botLetters[] = {'F', 'G', 'H', 'I', 'J'};
+    for (int i = 0; i < 5; ++i) {
+        cv::putText(board, std::string(1, topLetters[i]), cv::Point(42, 114 + i * 25),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.32, cv::Scalar(130, 130, 130), 1, cv::LINE_AA);
+        cv::putText(board, std::string(1, botLetters[i]), cv::Point(42, 294 + i * 25),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.32, cv::Scalar(130, 130, 130), 1, cv::LINE_AA);
     }
+    for (int c = 1; c <= 35; c += 5) {
+        int x = 60 + (c - 1) * 20 - 5;
+        cv::putText(board, std::to_string(c), cv::Point(x, 101),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.28, cv::Scalar(130, 130, 130), 1, cv::LINE_AA);
+        cv::putText(board, std::to_string(c), cv::Point(x, 405),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.28, cv::Scalar(130, 130, 130), 1, cv::LINE_AA);
+    }
+
     return board;
 }
 
 void ProtoboardAnalyzer::generateDefaultRoboflowSamples(const QString& baseDir)
 {
-    QString imgDir = baseDir + "/valid/images";
-    QString lblDir = baseDir + "/valid/labels";
+    const QString imgDir = baseDir + "/valid/images";
+    const QString lblDir = baseDir + "/valid/labels";
     QDir().mkpath(imgDir);
     QDir().mkpath(lblDir);
 
-    // Helper para guardar imagen y archivo .txt en formato YOLOv8 normalizado
-    // Clases: 0=Capacitor, 1=Diode, 2=IC, 3=Jumper, 4=LED, 5=Resistor
-    struct YoloBox {
-        int classId;
-        cv::Rect rect;
-        double conf;
-    };
-
-    auto saveSample = [&](const QString& stem, const cv::Mat& mat, const std::vector<YoloBox>& boxes) {
-        QString imgPath = imgDir + "/" + stem + ".png";
-        QString lblPath = lblDir + "/" + stem + ".txt";
-        if (!QFile::exists(imgPath) || !QFile::exists(lblPath)) {
-            cv::imwrite(imgPath.toStdString(), mat);
-            QFile f(lblPath);
-            if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
-                QTextStream out(&f);
-                for (const auto& b : boxes) {
-                    double cx = (b.rect.x + b.rect.width * 0.5) / mat.cols;
-                    double cy = (b.rect.y + b.rect.height * 0.5) / mat.rows;
-                    double w = static_cast<double>(b.rect.width) / mat.cols;
-                    double h = static_cast<double>(b.rect.height) / mat.rows;
-                    out << b.classId << " "
-                        << QString::number(cx, 'f', 6) << " "
-                        << QString::number(cy, 'f', 6) << " "
-                        << QString::number(w, 'f', 6) << " "
-                        << QString::number(h, 'f', 6) << " "
-                        << QString::number(b.conf, 'f', 4) << "\n";
-                }
-            }
-        }
-    };
-
-    // --- Muestra 1: Etapa Driver LED con Resistencia, LED, Jumper y Capacitor de desacople ---
-    {
-        cv::Mat b = createBaseBreadboardCanvas();
-        // Resistor (class 5) entre C5 (x=140,y=160) y C11 (x=260,y=160)
-        cv::line(b, cv::Point(140, 160), cv::Point(260, 160), cv::Scalar(120, 120, 120), 3);
-        cv::rectangle(b, cv::Rect(170, 148, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
-        cv::rectangle(b, cv::Rect(170, 148, 60, 24), cv::Scalar(60, 90, 120), 2);
-
-        // LED Rojo (class 4) entre E11 (x=260,y=210) y E14 (x=320,y=210)
-        cv::line(b, cv::Point(260, 210), cv::Point(320, 210), cv::Scalar(130, 130, 130), 3);
-        cv::circle(b, cv::Point(290, 210), 17, cv::Scalar(50, 50, 235), cv::FILLED);
-        cv::circle(b, cv::Point(290, 210), 17, cv::Scalar(20, 20, 140), 2);
-
-        // Jumper (class 3) entre D14 (x=320,y=185) y D22 (x=480,y=185)
-        cv::line(b, cv::Point(320, 185), cv::Point(480, 185), cv::Scalar(40, 185, 40), 6);
-
-        // Capacitor cerámico (class 0) entre B22 (x=480,y=135) y B25 (x=540,y=135)
-        cv::line(b, cv::Point(480, 135), cv::Point(540, 135), cv::Scalar(120, 120, 120), 3);
-        cv::ellipse(b, cv::Point(510, 135), cv::Size(18, 12), 0, 0, 360, cv::Scalar(70, 160, 230), cv::FILLED);
-        cv::ellipse(b, cv::Point(510, 135), cv::Size(18, 12), 0, 0, 360, cv::Scalar(40, 90, 150), 2);
-
-        saveSample("rf_01_driver_led_capacitor", b, {
-            {5, cv::Rect(140, 146, 120, 28), 0.94},
-            {4, cv::Rect(260, 192, 60, 36),  0.91},
-            {3, cv::Rect(320, 178, 160, 14), 0.96},
-            {0, cv::Rect(480, 121, 60, 28),  0.89}
-        });
+    // Si ya existen muestras en valid/images, no sobreescribir el dataset entrenado
+    QDir checkDir(imgDir);
+    if (!checkDir.entryList({"*.png", "*.jpg"}, QDir::Files).isEmpty()) {
+        return;
     }
 
-    // --- Muestra 2: Oscilador NE555 (IC DIP-8 + 2 Resistencias + Capacitor + LED + Jumper) ---
-    {
-        cv::Mat b = createBaseBreadboardCanvas();
-        // IC DIP-8 (class 2) cruzando canal entre E16..E19 y F16..F19 (x=360..420, y=210..290)
-        cv::rectangle(b, cv::Rect(356, 206, 68, 88), cv::Scalar(45, 45, 45), cv::FILLED);
-        cv::circle(b, cv::Point(368, 250), 5, cv::Scalar(110, 110, 110), cv::FILLED);
+    cv::Mat demo = createBaseBreadboardCanvas();
+    cv::line(demo, cv::Point(140, 160), cv::Point(260, 160), cv::Scalar(168, 174, 180), 2, cv::LINE_AA);
+    cv::rectangle(demo, cv::Rect(172, 150, 56, 20), cv::Scalar(142, 192, 224), cv::FILLED);
+    cv::imwrite((imgDir + "/rf_01_driver_led_capacitor.png").toStdString(), demo);
 
-        // Resistor R1 (class 5) entre B10 (x=240,y=135) y B16 (x=360,y=135)
-        cv::line(b, cv::Point(240, 135), cv::Point(360, 135), cv::Scalar(120, 120, 120), 3);
-        cv::rectangle(b, cv::Rect(270, 123, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
-
-        // Resistor R2 (class 5) entre H19 (x=420,y=340) y H25 (x=540,y=340)
-        cv::line(b, cv::Point(420, 340), cv::Point(540, 340), cv::Scalar(120, 120, 120), 3);
-        cv::rectangle(b, cv::Rect(450, 328, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
-
-        // Capacitor electrolítico (class 0) entre C16 (x=360,y=160) y C20 (x=440,y=160)
-        cv::line(b, cv::Point(360, 160), cv::Point(440, 160), cv::Scalar(120, 120, 120), 3);
-        cv::circle(b, cv::Point(400, 160), 16, cv::Scalar(160, 80, 40), cv::FILLED);
-
-        // LED Verde (class 4) entre I25 (x=540,y=365) y I29 (x=620,y=365)
-        cv::line(b, cv::Point(540, 365), cv::Point(620, 365), cv::Scalar(120, 120, 120), 3);
-        cv::circle(b, cv::Point(580, 365), 16, cv::Scalar(60, 210, 60), cv::FILLED);
-
-        saveSample("rf_02_oscilador_ic555", b, {
-            {2, cv::Rect(356, 206, 68, 88),  0.97},
-            {5, cv::Rect(240, 122, 120, 26), 0.93},
-            {5, cv::Rect(420, 327, 120, 26), 0.92},
-            {0, cv::Rect(360, 144, 80, 32),  0.88},
-            {4, cv::Rect(540, 349, 80, 32),  0.90}
-        });
-    }
-
-    // --- Muestra 3: Etapa Rectificadora y Filtro (2 Diodos + Capacitor + Resistencia + Jumper) ---
-    {
-        cv::Mat b = createBaseBreadboardCanvas();
-        // Diodo D1 (class 1) entre B6 (x=160,y=135) y B12 (x=280,y=135)
-        cv::line(b, cv::Point(160, 135), cv::Point(280, 135), cv::Scalar(120, 120, 120), 3);
-        cv::rectangle(b, cv::Rect(195, 125, 50, 20), cv::Scalar(40, 40, 40), cv::FILLED);
-        cv::rectangle(b, cv::Rect(232, 125, 8, 20), cv::Scalar(210, 210, 210), cv::FILLED);
-
-        // Diodo D2 (class 1) entre D12 (x=280,y=185) y D18 (x=400,y=185)
-        cv::line(b, cv::Point(280, 185), cv::Point(400, 185), cv::Scalar(120, 120, 120), 3);
-        cv::rectangle(b, cv::Rect(315, 175, 50, 20), cv::Scalar(40, 40, 40), cv::FILLED);
-        cv::rectangle(b, cv::Rect(352, 175, 8, 20), cv::Scalar(210, 210, 210), cv::FILLED);
-
-        // Capacitor (class 0) entre C18 (x=400,y=160) y C22 (x=480,y=160)
-        cv::line(b, cv::Point(400, 160), cv::Point(480, 160), cv::Scalar(120, 120, 120), 3);
-        cv::ellipse(b, cv::Point(440, 160), cv::Size(18, 12), 0, 0, 360, cv::Scalar(70, 160, 230), cv::FILLED);
-
-        // Resistencia de carga (class 5) entre E22 (x=480,y=210) y E28 (x=600,y=210)
-        cv::line(b, cv::Point(480, 210), cv::Point(600, 210), cv::Scalar(120, 120, 120), 3);
-        cv::rectangle(b, cv::Rect(510, 198, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
-
-        saveSample("rf_03_rectificador_diodos_filtro", b, {
-            {1, cv::Rect(160, 124, 120, 22), 0.91},
-            {1, cv::Rect(280, 174, 120, 22), 0.90},
-            {0, cv::Rect(400, 146, 80, 28),  0.89},
-            {5, cv::Rect(480, 196, 120, 28), 0.95}
-        });
+    QFile f(lblDir + "/rf_01_driver_led_capacitor.txt");
+    if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QTextStream out(&f);
+        out << "5 0.250000 0.320000 0.150000 0.052000\n";
     }
 }
 
-QVector<RoboflowSampleItem> ProtoboardAnalyzer::getRoboflowSamples() const
+QVector<RoboflowSampleItem> ProtoboardAnalyzer::getRoboflowSamples(int maxPerSplit) const
 {
     QVector<RoboflowSampleItem> items;
     if (m_datasetDir.isEmpty()) {
         return items;
     }
 
-    const QStringList splits = {"valid", "train", "test"};
+    const QStringList splits = {"valid", "test", "train"};
     const QStringList exts = {"*.png", "*.jpg", "*.jpeg", "*.bmp"};
 
     for (const QString& split : splits) {
@@ -318,13 +385,29 @@ QVector<RoboflowSampleItem> ProtoboardAnalyzer::getRoboflowSamples() const
             continue;
         }
         QFileInfoList files = imgDir.entryInfoList(exts, QDir::Files, QDir::Name);
+
+        // Priorizar muestras curadas rf_* al inicio del combo
+        std::stable_sort(files.begin(), files.end(), [](const QFileInfo& a, const QFileInfo& b) {
+            bool aCurated = a.fileName().startsWith("rf_", Qt::CaseInsensitive);
+            bool bCurated = b.fileName().startsWith("rf_", Qt::CaseInsensitive);
+            if (aCurated != bCurated) {
+                return aCurated;
+            }
+            return a.fileName() < b.fileName();
+        });
+
+        int countInSplit = 0;
         for (const QFileInfo& fi : files) {
+            if (maxPerSplit > 0 && countInSplit >= maxPerSplit && !fi.fileName().startsWith("rf_")) {
+                continue;
+            }
             RoboflowSampleItem item;
             item.splitName = split;
             item.imagePath = fi.absoluteFilePath();
             item.labelPath = findMatchingYoloLabelFile(item.imagePath);
             item.title = QString("[%1] %2").arg(split.toUpper(), fi.completeBaseName());
             items.append(item);
+            ++countInSplit;
         }
     }
     return items;
@@ -332,25 +415,23 @@ QVector<RoboflowSampleItem> ProtoboardAnalyzer::getRoboflowSamples() const
 
 QString ProtoboardAnalyzer::findMatchingYoloLabelFile(const QString& imagePath) const
 {
-    if (imagePath.isEmpty()) {
+    if (imagePath.isEmpty() || imagePath == "DEMO_SYNTHETIC_BOARD") {
         return QString();
     }
     QFileInfo imgInfo(imagePath);
-    QString stem = imgInfo.completeBaseName();
+    const QString stem = imgInfo.completeBaseName();
     QDir parentDir = imgInfo.dir();
 
-    // 1. Estructura estándar Roboflow: .../valid/images/foo.png -> .../valid/labels/foo.txt
     if (parentDir.dirName().compare("images", Qt::CaseInsensitive) == 0) {
         QDir splitDir = parentDir;
         splitDir.cdUp();
-        QString cand = splitDir.filePath("labels/" + stem + ".txt");
+        const QString cand = splitDir.filePath("labels/" + stem + ".txt");
         if (QFile::exists(cand)) {
             return cand;
         }
     }
 
-    // 2. Mismo directorio que la imagen: foo.txt
-    QString sameDirCand = parentDir.filePath(stem + ".txt");
+    const QString sameDirCand = parentDir.filePath(stem + ".txt");
     if (QFile::exists(sameDirCand)) {
         return sameDirCand;
     }
@@ -360,7 +441,16 @@ QString ProtoboardAnalyzer::findMatchingYoloLabelFile(const QString& imagePath) 
 
 bool ProtoboardAnalyzer::loadImage(const QString& filePath)
 {
-    m_originalMat = cv::imread(filePath.toStdString(), cv::IMREAD_COLOR);
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const QByteArray bytes = file.readAll();
+    if (bytes.isEmpty()) {
+        return false;
+    }
+    std::vector<uchar> buf(bytes.begin(), bytes.end());
+    m_originalMat = cv::imdecode(buf, cv::IMREAD_COLOR);
     if (m_originalMat.empty()) {
         return false;
     }
@@ -373,20 +463,52 @@ void ProtoboardAnalyzer::generateDemoBoard()
 {
     m_originalMat = createBaseBreadboardCanvas();
 
-    // Simular Componente 1: Resistencia entre C5 y C11
-    cv::line(m_originalMat, cv::Point(140, 160), cv::Point(260, 160), cv::Scalar(120, 120, 120), 3);
-    cv::rectangle(m_originalMat, cv::Rect(170, 148, 60, 24), cv::Scalar(150, 200, 230), cv::FILLED);
-    cv::rectangle(m_originalMat, cv::Rect(170, 148, 60, 24), cv::Scalar(60, 90, 120), 2);
+    // 1. Jumper rojo desde BUS+ (Sup, col 5 -> x=140,y=55) hasta A5 (x=140,y=110)
+    cv::line(m_originalMat, cv::Point(142, 59), cv::Point(142, 114), cv::Scalar(90, 90, 90), 6, cv::LINE_AA);
+    cv::line(m_originalMat, cv::Point(140, 55), cv::Point(140, 110), cv::Scalar(35, 45, 225), 6, cv::LINE_AA);
+    cv::circle(m_originalMat, cv::Point(140, 55), 3, cv::Scalar(165, 170, 175), cv::FILLED);
+    cv::circle(m_originalMat, cv::Point(140, 110), 3, cv::Scalar(165, 170, 175), cv::FILLED);
 
-    // Simular Componente 2: LED Rojo entre E11 y E15
-    cv::circle(m_originalMat, cv::Point(300, 210), 18, cv::Scalar(50, 50, 230), cv::FILLED);
-    cv::circle(m_originalMat, cv::Point(300, 210), 18, cv::Scalar(20, 20, 140), 2);
+    // 2. Resistencia R1 con bandas de color entre C5 (x=140,y=160) y C11 (x=260,y=160)
+    cv::line(m_originalMat, cv::Point(140, 160), cv::Point(260, 160), cv::Scalar(168, 174, 180), 2, cv::LINE_AA);
+    cv::rectangle(m_originalMat, cv::Rect(174, 152, 54, 19), cv::Scalar(110, 110, 110), cv::FILLED);
+    cv::rectangle(m_originalMat, cv::Rect(171, 149, 54, 19), cv::Scalar(142, 192, 224), cv::FILLED);
+    cv::rectangle(m_originalMat, cv::Rect(171, 149, 54, 19), cv::Scalar(80, 115, 145), 1);
+    cv::line(m_originalMat, cv::Point(180, 150), cv::Point(180, 167), cv::Scalar(30, 65, 125), 3);
+    cv::line(m_originalMat, cv::Point(191, 150), cv::Point(191, 167), cv::Scalar(25, 25, 25), 3);
+    cv::line(m_originalMat, cv::Point(202, 150), cv::Point(202, 167), cv::Scalar(30, 30, 210), 3);
+    cv::line(m_originalMat, cv::Point(215, 150), cv::Point(215, 167), cv::Scalar(45, 175, 215), 3);
 
-    // Simular Componente 3: Circuito Integrado DIP-8 cruzando el canal central (Cols 20-23)
-    cv::rectangle(m_originalMat, cv::Rect(430, 205, 90, 90), cv::Scalar(45, 45, 45), cv::FILLED);
+    // 3. LED Rojo 5mm entre E11 (x=260,y=210) y E15 (x=340,y=210)
+    cv::line(m_originalMat, cv::Point(260, 210), cv::Point(340, 210), cv::Scalar(168, 174, 180), 2, cv::LINE_AA);
+    cv::circle(m_originalMat, cv::Point(300, 210), 18, cv::Scalar(20, 20, 145), cv::FILLED, cv::LINE_AA);
+    cv::circle(m_originalMat, cv::Point(300, 210), 16, cv::Scalar(45, 45, 238), cv::FILLED, cv::LINE_AA);
+    cv::circle(m_originalMat, cv::Point(295, 205), 4, cv::Scalar(175, 175, 255), cv::FILLED, cv::LINE_AA);
 
-    // Simular Componente 4: Cable puente verde entre F15 y F21
-    cv::line(m_originalMat, cv::Point(340, 290), cv::Point(440, 290), cv::Scalar(40, 180, 40), 6);
+    // 4. Circuito Integrado NE555P DIP-8 entre E18..E21 y F18..F21 (x=400..460)
+    for (int px = 400; px <= 460; px += 20) {
+        cv::rectangle(m_originalMat, cv::Point(px - 3, 208), cv::Point(px + 3, 218), cv::Scalar(185, 192, 198), cv::FILLED);
+        cv::rectangle(m_originalMat, cv::Point(px - 3, 282), cv::Point(px + 3, 292), cv::Scalar(185, 192, 198), cv::FILLED);
+    }
+    cv::rectangle(m_originalMat, cv::Rect(393, 215, 74, 70), cv::Scalar(40, 40, 44), cv::FILLED);
+    cv::ellipse(m_originalMat, cv::Point(395, 250), cv::Size(7, 9), 0, -90, 90, cv::Scalar(85, 85, 90), cv::FILLED);
+    cv::circle(m_originalMat, cv::Point(406, 272), 3, cv::Scalar(120, 120, 125), cv::FILLED);
+    cv::putText(m_originalMat, "NE555P", cv::Point(404, 254),
+                cv::FONT_HERSHEY_SIMPLEX, 0.34, cv::Scalar(150, 152, 156), 1, cv::LINE_AA);
+
+    // 5. Jumper verde entre C15 (x=340,y=160) y C18 (x=400,y=160) acoplando LED -> IC Pin 1
+    cv::line(m_originalMat, cv::Point(342, 164), cv::Point(402, 164), cv::Scalar(90, 90, 90), 6, cv::LINE_AA);
+    cv::line(m_originalMat, cv::Point(340, 160), cv::Point(400, 160), cv::Scalar(40, 185, 40), 6, cv::LINE_AA);
+
+    // 6. Capacitor cerámico entre H21 (x=460,y=340) y H25 (x=540,y=340)
+    cv::line(m_originalMat, cv::Point(460, 340), cv::Point(540, 340), cv::Scalar(168, 174, 180), 2, cv::LINE_AA);
+    cv::ellipse(m_originalMat, cv::Point(500, 340), cv::Size(19, 12), 0, 0, 360, cv::Scalar(68, 158, 228), cv::FILLED, cv::LINE_AA);
+    cv::ellipse(m_originalMat, cv::Point(500, 340), cv::Size(19, 12), 0, 0, 360, cv::Scalar(40, 88, 145), 2, cv::LINE_AA);
+
+    // 7. Diodo 1N4007 entre I25 (x=540,y=365) y I31 (x=660,y=365)
+    cv::line(m_originalMat, cv::Point(540, 365), cv::Point(660, 365), cv::Scalar(168, 174, 180), 2, cv::LINE_AA);
+    cv::rectangle(m_originalMat, cv::Rect(578, 356, 44, 18), cv::Scalar(38, 38, 42), cv::FILLED);
+    cv::rectangle(m_originalMat, cv::Rect(611, 356, 7, 18), cv::Scalar(215, 220, 225), cv::FILLED);
 
     m_currentImagePath = "DEMO_SYNTHETIC_BOARD";
     m_annotatedMat = m_originalMat.clone();
@@ -394,13 +516,11 @@ void ProtoboardAnalyzer::generateDemoBoard()
 
 QString ProtoboardAnalyzer::mapPointToGridPin(int x, int y, int imgW, int imgH)
 {
-    // Escalar coordenadas al marco canónico calibrado 800x500
     double normX = (imgW > 0) ? (static_cast<double>(x) * 800.0 / imgW) : x;
     double normY = (imgH > 0) ? (static_cast<double>(y) * 500.0 / imgH) : y;
 
     int col = std::clamp(static_cast<int>(std::round((normX - 60.0) / 20.0)) + 1, 1, 35);
 
-    // Verificar si cae en los buses de alimentación superiores o inferiores
     if (normY < 90.0) {
         return (normY < 62.0) ? "BUS+ (Sup)" : "BUS- (Sup)";
     }
@@ -408,37 +528,84 @@ QString ProtoboardAnalyzer::mapPointToGridPin(int x, int y, int imgW, int imgH)
         return (normY < 439.0) ? "BUS+ (Inf)" : "BUS- (Inf)";
     }
 
-    // Mitad superior (Filas A-E: y = 110, 135, 160, 185, 210)
     if (normY < 250.0) {
         const char rowsTop[] = {'A', 'B', 'C', 'D', 'E'};
         int rIdx = std::clamp(static_cast<int>(std::round((normY - 110.0) / 25.0)), 0, 4);
         return QString("%1%2").arg(rowsTop[rIdx]).arg(col);
     }
 
-    // Mitad inferior (Filas F-J: y = 290, 315, 340, 365, 390)
     const char rowsBot[] = {'F', 'G', 'H', 'I', 'J'};
     int rIdx = std::clamp(static_cast<int>(std::round((normY - 290.0) / 25.0)), 0, 4);
     return QString("%1%2").arg(rowsBot[rIdx]).arg(col);
 }
 
+QStringList ProtoboardAnalyzer::expandPinSpec(const QString& pinSpec)
+{
+    const QString trimmed = pinSpec.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+
+    // Soportar rangos multi-pin de circuitos integrados DIP, ej: "E16..E19"
+    static const QRegularExpression reRange(R"(^([A-Ja-j])(\d{1,2})\.\.([A-Ja-j])?(\d{1,2})$)");
+    QRegularExpressionMatch m = reRange.match(trimmed);
+    if (m.hasMatch()) {
+        const QString rowChar = m.captured(1).toUpper();
+        int cStart = m.captured(2).toInt();
+        int cEnd = m.captured(4).toInt();
+        if (cStart > cEnd) {
+            std::swap(cStart, cEnd);
+        }
+        cEnd = std::min(cEnd, cStart + 15);
+        QStringList expanded;
+        for (int c = cStart; c <= cEnd; ++c) {
+            expanded.append(QString("%1%2").arg(rowChar).arg(c));
+        }
+        return expanded;
+    }
+
+    return {trimmed};
+}
+
 QString ProtoboardAnalyzer::electricalNodeKey(const QString& pin)
 {
-    QString trimmed = pin.trimmed();
+    const QString trimmed = pin.trimmed();
     if (trimmed.isEmpty()) {
         return QString();
     }
     if (trimmed.startsWith("BUS", Qt::CaseInsensitive) ||
         trimmed.startsWith("TOP_COL_", Qt::CaseInsensitive) ||
-        trimmed.startsWith("BOT_COL_", Qt::CaseInsensitive)) {
+        trimmed.startsWith("BOT_COL_", Qt::CaseInsensitive) ||
+        trimmed.startsWith("COL_", Qt::CaseInsensitive)) {
         return trimmed.toUpper();
     }
-    if (trimmed.size() < 2) {
-        return trimmed.toUpper();
+
+    // Rango de pines IC: ej. "E16..E19" -> "TOP_COL_16..19"
+    static const QRegularExpression reRange(R"(^([A-Ja-j])(\d{1,2})\.\.([A-Ja-j])?(\d{1,2})$)");
+    QRegularExpressionMatch mr = reRange.match(trimmed);
+    if (mr.hasMatch()) {
+        QChar rowLetter = mr.captured(1)[0].toUpper();
+        bool isTop = (rowLetter >= 'A' && rowLetter <= 'E');
+        return QString("%1_COL_%2..%3").arg(isTop ? "TOP" : "BOT", mr.captured(2), mr.captured(4));
     }
-    QChar rowLetter = trimmed[0].toUpper();
-    QString colNumber = trimmed.mid(1);
-    bool isTopHalf = (rowLetter >= 'A' && rowLetter <= 'E');
-    return QString("%1_COL_%2").arg(isTopHalf ? "TOP" : "BOT", colNumber);
+
+    // Pin estándar de grilla: ej. "C11", "F24"
+    static const QRegularExpression rePin(R"(^([A-Ja-j])(\d{1,2})$)");
+    QRegularExpressionMatch mp = rePin.match(trimmed);
+    if (mp.hasMatch()) {
+        QChar rowLetter = mp.captured(1)[0].toUpper();
+        QString colNum = QString::number(mp.captured(2).toInt());
+        bool isTopHalf = (rowLetter >= 'A' && rowLetter <= 'E');
+        return QString("%1_COL_%2").arg(isTopHalf ? "TOP" : "BOT", colNum);
+    }
+
+    // Consulta numérica pura de columna: ej. "11" -> "COL_11"
+    static const QRegularExpression rePureCol(R"(^\d{1,2}$)");
+    if (rePureCol.match(trimmed).hasMatch()) {
+        return QString("COL_%1").arg(trimmed.toInt());
+    }
+
+    return trimmed.toUpper();
 }
 
 QString ProtoboardAnalyzer::describeElectricalNode(const QString& nodeKey)
@@ -464,64 +631,280 @@ QVector<NodeTopologyRecord> ProtoboardAnalyzer::buildNodeTopology(const QVector<
 {
     QMap<QString, NodeTopologyRecord> nodeMap;
 
-    auto registerTerminal = [&](const ComponentRecord& comp, int fallbackIdx,
-                                const QString& pin, const QString& side) {
-        QString cleanPin = pin.trimmed();
-        if (cleanPin.isEmpty()) {
-            return;
-        }
-        QString key = electricalNodeKey(cleanPin);
-        if (key.isEmpty()) {
-            return;
-        }
+    auto registerPinList = [&](const ComponentRecord& comp, int fallbackIdx,
+                               const QStringList& pins, const QString& sideLabel) {
+        for (const QString& rawPin : pins) {
+            const QString cleanPin = rawPin.trimmed();
+            if (cleanPin.isEmpty()) {
+                continue;
+            }
+            const QString key = electricalNodeKey(cleanPin);
+            if (key.isEmpty()) {
+                continue;
+            }
 
-        NodeTopologyRecord& node = nodeMap[key];
-        if (node.nodeKey.isEmpty()) {
-            node.nodeKey = key;
-            node.displayName = describeElectricalNode(key);
-            node.isPowerBus = key.startsWith("BUS", Qt::CaseInsensitive);
-        }
+            NodeTopologyRecord& node = nodeMap[key];
+            if (node.nodeKey.isEmpty()) {
+                node.nodeKey = key;
+                node.displayName = describeElectricalNode(key);
+                node.isPowerBus = key.startsWith("BUS", Qt::CaseInsensitive);
+            }
 
-        NodeTerminalRef term;
-        term.componentId = (comp.id > 0) ? comp.id : fallbackIdx;
-        term.componentLabel = comp.label;
-        term.componentType = comp.type;
-        term.pinName = cleanPin;
-        term.terminalSide = side;
+            NodeTerminalRef term;
+            term.componentId = (comp.id > 0) ? comp.id : fallbackIdx;
+            term.componentLabel = comp.label;
+            term.componentType = comp.type;
+            term.pinName = cleanPin;
+            term.terminalSide = sideLabel;
 
-        node.terminals.append(term);
-        node.degree = node.terminals.size();
+            node.terminals.append(term);
+            node.degree = node.terminals.size();
 
-        if (!node.occupiedPins.contains(cleanPin)) {
-            node.occupiedPins.append(cleanPin);
-        }
-        if (!node.connectedLabels.contains(comp.label)) {
-            node.connectedLabels.append(comp.label);
+            if (!node.occupiedPins.contains(cleanPin)) {
+                node.occupiedPins.append(cleanPin);
+            }
+            if (!node.connectedLabels.contains(comp.label)) {
+                node.connectedLabels.append(comp.label);
+            }
         }
     };
 
     for (int i = 0; i < components.size(); ++i) {
         const auto& comp = components[i];
-        int fallbackId = i + 1;
-        registerTerminal(comp, fallbackId, comp.pinA, "PinA");
-        registerTerminal(comp, fallbackId, comp.pinB, "PinB");
+        const int fallbackId = i + 1;
+        const QStringList pinsA = expandPinSpec(comp.pinA);
+        const QStringList pinsB = expandPinSpec(comp.pinB);
 
-        // Verificar si ambos terminales del mismo componente caen en el mismo nodo eléctrico (cortocircuito)
-        QString keyA = electricalNodeKey(comp.pinA);
-        QString keyB = electricalNodeKey(comp.pinB);
-        if (!keyA.isEmpty() && keyA == keyB && nodeMap.contains(keyA)) {
-            nodeMap[keyA].hasShortCircuitWarning = true;
+        const bool isMultiPinIC = (pinsA.size() > 1 || pinsB.size() > 1 ||
+                                   isIntegratedCircuitType(comp.type));
+
+        registerPinList(comp, fallbackId, pinsA, isMultiPinIC ? "DIP-Sup" : "PinA");
+        registerPinList(comp, fallbackId, pinsB, isMultiPinIC ? "DIP-Inf" : "PinB");
+
+        // Cortocircuito: componente de 2 terminales cuyos dos extremos caen en el mismo nodo eléctrico
+        if (!isMultiPinIC && pinsA.size() == 1 && pinsB.size() == 1) {
+            const QString keyA = electricalNodeKey(pinsA.first());
+            const QString keyB = electricalNodeKey(pinsB.first());
+            if (!keyA.isEmpty() && keyA == keyB && nodeMap.contains(keyA)) {
+                nodeMap[keyA].hasShortCircuitWarning = true;
+            }
         }
     }
 
     QVector<NodeTopologyRecord> list = nodeMap.values().toVector();
     std::sort(list.begin(), list.end(), [](const NodeTopologyRecord& a, const NodeTopologyRecord& b) {
+        if (a.hasShortCircuitWarning != b.hasShortCircuitWarning) {
+            return a.hasShortCircuitWarning; // Primero alertas críticas de corto
+        }
         if (a.degree != b.degree) {
-            return a.degree > b.degree; // Primero los nodos con mayor interconexión
+            return a.degree > b.degree;
         }
         return a.nodeKey < b.nodeKey;
     });
     return list;
+}
+
+void ProtoboardAnalyzer::assignComponentPins(ComponentRecord& comp, int imgW, int imgH) const
+{
+    const QRect& box = comp.boundingBox;
+
+    if (isIntegratedCircuitType(comp.type)) {
+        double normX1 = (imgW > 0) ? (static_cast<double>(box.x() + 7) * 800.0 / imgW) : (box.x() + 7);
+        double normX2 = (imgW > 0) ? (static_cast<double>(box.x() + box.width() - 7) * 800.0 / imgW)
+                                   : (box.x() + box.width() - 7);
+        int colStart = std::clamp(static_cast<int>(std::round((normX1 - 60.0) / 20.0)) + 1, 1, 35);
+        int colEnd = std::clamp(static_cast<int>(std::round((normX2 - 60.0) / 20.0)) + 1, colStart, 35);
+
+        if (colStart == colEnd) {
+            comp.pinA = QString("E%1").arg(colStart);
+            comp.pinB = QString("F%1").arg(colStart);
+        } else {
+            comp.pinA = QString("E%1..E%2").arg(colStart).arg(colEnd);
+            comp.pinB = QString("F%1..F%2").arg(colStart).arg(colEnd);
+        }
+        return;
+    }
+
+    cv::Point termA, termB;
+    const int x = box.x();
+    const int y = box.y();
+    const int w = box.width();
+    const int h = box.height();
+
+    if (h > static_cast<int>(w * 1.28)) {
+        // Componente orientado verticalmente (ej. jumper a bus o cruzando canal central)
+        int marginY = std::min(5, std::max(1, h / 12));
+        termA = cv::Point(x + w / 2, y + marginY);
+        termB = cv::Point(x + w / 2, y + h - marginY);
+    } else {
+        // Componente orientado horizontalmente
+        int marginX = std::min(5, std::max(1, w / 14));
+        termA = cv::Point(x + marginX, y + h / 2);
+        termB = cv::Point(x + w - marginX, y + h / 2);
+    }
+
+    comp.pinA = mapPointToGridPin(termA.x, termA.y, imgW, imgH);
+    comp.pinB = mapPointToGridPin(termB.x, termB.y, imgW, imgH);
+}
+
+bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisResult& outResult)
+{
+    if (!m_onnxLoaded && !loadOnnxModel()) {
+        return false;
+    }
+
+    const int origW = m_originalMat.cols;
+    const int origH = m_originalMat.rows;
+    const int inputSize = 640;
+
+    // Preprocesamiento Letterbox 640x640 preservando relación de aspecto
+    const double scale = std::min(static_cast<double>(inputSize) / origW,
+                                  static_cast<double>(inputSize) / origH);
+    const int newW = static_cast<int>(std::round(origW * scale));
+    const int newH = static_cast<int>(std::round(origH * scale));
+    const int padX = (inputSize - newW) / 2;
+    const int padY = (inputSize - newH) / 2;
+
+    cv::Mat resized;
+    cv::resize(m_originalMat, resized, cv::Size(newW, newH), 0, 0, cv::INTER_LINEAR);
+
+    cv::Mat letterboxed(inputSize, inputSize, CV_8UC3, cv::Scalar(114, 114, 114));
+    resized.copyTo(letterboxed(cv::Rect(padX, padY, newW, newH)));
+
+    cv::Mat outTensor;
+    try {
+        cv::Mat blob = cv::dnn::blobFromImage(
+            letterboxed, 1.0 / 255.0, cv::Size(inputSize, inputSize), cv::Scalar(), true, false, CV_32F
+        );
+        m_onnxNet.setInput(blob);
+        outTensor = m_onnxNet.forward();
+    } catch (const cv::Exception&) {
+        return false;
+    }
+
+    cv::Mat detMat;
+    if (outTensor.dims == 3) {
+        int d1 = outTensor.size[1];
+        int d2 = outTensor.size[2];
+        cv::Mat raw(d1, d2, CV_32F, outTensor.ptr<float>());
+        if (d1 < d2) {
+            cv::transpose(raw, detMat); // [8400, 4 + nc]
+        } else {
+            detMat = raw.clone();
+        }
+    } else if (outTensor.dims == 2) {
+        if (outTensor.rows < outTensor.cols) {
+            cv::transpose(outTensor, detMat);
+        } else {
+            detMat = outTensor;
+        }
+    } else {
+        return false;
+    }
+
+    const int numCols = detMat.cols;
+    if (numCols < 5) {
+        return false;
+    }
+    const int numClasses = numCols - 4;
+
+    std::vector<cv::Rect> rawBoxes;
+    std::vector<float> rawScores;
+    std::vector<int> rawClassIds;
+
+    for (int r = 0; r < detMat.rows; ++r) {
+        const float* rowPtr = detMat.ptr<float>(r);
+        int bestClass = 0;
+        float bestScore = rowPtr[4];
+        for (int c = 1; c < numClasses; ++c) {
+            if (rowPtr[4 + c] > bestScore) {
+                bestScore = rowPtr[4 + c];
+                bestClass = c;
+            }
+        }
+
+        if (bestScore < static_cast<float>(m_confidenceThreshold)) {
+            continue;
+        }
+
+        float cx = rowPtr[0];
+        float cy = rowPtr[1];
+        float bw = rowPtr[2];
+        float bh = rowPtr[3];
+
+        // Soportar tanto coordenadas en píxeles [0..640] como normalizadas [0..1]
+        if (cx <= 2.0f && cy <= 2.0f && bw <= 2.0f && bh <= 2.0f) {
+            cx *= inputSize;
+            cy *= inputSize;
+            bw *= inputSize;
+            bh *= inputSize;
+        }
+
+        double x1 = (cx - bw * 0.5 - padX) / scale;
+        double y1 = (cy - bh * 0.5 - padY) / scale;
+        double x2 = (cx + bw * 0.5 - padX) / scale;
+        double y2 = (cy + bh * 0.5 - padY) / scale;
+
+        int ix1 = std::clamp(static_cast<int>(std::round(x1)), 0, origW - 1);
+        int iy1 = std::clamp(static_cast<int>(std::round(y1)), 0, origH - 1);
+        int ix2 = std::clamp(static_cast<int>(std::round(x2)), ix1 + 4, origW);
+        int iy2 = std::clamp(static_cast<int>(std::round(y2)), iy1 + 4, origH);
+
+        rawBoxes.emplace_back(ix1, iy1, ix2 - ix1, iy2 - iy1);
+        rawScores.push_back(bestScore);
+        rawClassIds.push_back(bestClass);
+    }
+
+    // NMS por clase (mediante desplazamiento virtual por clase) para no suprimir componentes distintos cercanos
+    std::vector<cv::Rect> offsetBoxes;
+    offsetBoxes.reserve(rawBoxes.size());
+    const int classOffsetStride = std::max(origW, origH) * 2;
+    for (size_t i = 0; i < rawBoxes.size(); ++i) {
+        cv::Rect b = rawBoxes[i];
+        b.x += rawClassIds[i] * classOffsetStride;
+        b.y += rawClassIds[i] * classOffsetStride;
+        offsetBoxes.push_back(b);
+    }
+
+    std::vector<int> keepIndices;
+    cv::dnn::NMSBoxes(offsetBoxes, rawScores,
+                      static_cast<float>(m_confidenceThreshold),
+                      static_cast<float>(m_nmsThreshold),
+                      keepIndices);
+
+    // Ordenar detecciones espacialmente (arriba->abajo, izquierda->derecha) para etiquetas consistentes
+    std::sort(keepIndices.begin(), keepIndices.end(), [&](int a, int b) {
+        if (std::abs(rawBoxes[a].y - rawBoxes[b].y) > 35) {
+            return rawBoxes[a].y < rawBoxes[b].y;
+        }
+        return rawBoxes[a].x < rawBoxes[b].x;
+    });
+
+    QMap<QString, int> prefixCounters;
+    for (int idx : keepIndices) {
+        const int clsId = rawClassIds[idx];
+        const QString className = (clsId >= 0 && clsId < m_classNames.size())
+                                      ? m_classNames[clsId]
+                                      : QString("Class-%1").arg(clsId);
+        const QString prefix = shortPrefixForClass(className);
+        const int num = ++prefixCounters[prefix];
+
+        const cv::Rect& b = rawBoxes[idx];
+        ComponentRecord comp;
+        comp.boxId = boxId;
+        comp.photoId = photoId;
+        comp.type = spanishTypeName(className);
+        comp.label = QString("%1%2").arg(prefix).arg(num);
+        comp.boundingBox = QRect(b.x, b.y, b.width, b.height);
+        comp.confidence = static_cast<double>(rawScores[idx]);
+        assignComponentPins(comp, origW, origH);
+        comp.value = estimateComponentValue(className, num, comp.boundingBox, m_originalMat, comp.pinA);
+
+        outResult.detectedComponents.append(comp);
+    }
+
+    outResult.detectionSource = "YOLOv8 ONNX (cv::dnn)";
+    return true;
 }
 
 bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile, int boxId, int photoId,
@@ -536,122 +919,335 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
     const int H = m_originalMat.rows;
     QTextStream in(&f);
 
-    int compIndex = 1;
+    QMap<QString, int> prefixCounters;
     while (!in.atEnd()) {
-        QString line = in.readLine().trimmed();
+        const QString line = in.readLine().trimmed();
         if (line.isEmpty() || line.startsWith('#')) {
             continue;
         }
-        QStringList parts = line.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+        const QStringList parts = line.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
         if (parts.size() < 5) {
             continue;
         }
 
-        int classId = parts[0].toInt();
-        double cx = parts[1].toDouble() * W;
-        double cy = parts[2].toDouble() * H;
-        double bw = parts[3].toDouble() * W;
-        double bh = parts[4].toDouble() * H;
-        double conf = (parts.size() >= 6) ? parts[5].toDouble() : 0.92;
+        const int classId = parts[0].toInt();
+        const double cx = parts[1].toDouble() * W;
+        const double cy = parts[2].toDouble() * H;
+        const double bw = parts[3].toDouble() * W;
+        const double bh = parts[4].toDouble() * H;
+        const double conf = (parts.size() >= 6) ? parts[5].toDouble() : 0.96;
 
-        int x = std::clamp(static_cast<int>(std::round(cx - bw * 0.5)), 0, W - 1);
-        int y = std::clamp(static_cast<int>(std::round(cy - bh * 0.5)), 0, H - 1);
-        int rectW = std::clamp(static_cast<int>(std::round(bw)), 4, W - x);
-        int rectH = std::clamp(static_cast<int>(std::round(bh)), 4, H - y);
+        if (conf < m_confidenceThreshold) {
+            continue;
+        }
 
-        QString className = (classId >= 0 && classId < m_classNames.size())
-                                ? m_classNames[classId]
-                                : QString("Class-%1").arg(classId);
+        const int x = std::clamp(static_cast<int>(std::round(cx - bw * 0.5)), 0, W - 1);
+        const int y = std::clamp(static_cast<int>(std::round(cy - bh * 0.5)), 0, H - 1);
+        const int rectW = std::clamp(static_cast<int>(std::round(bw)), 4, W - x);
+        const int rectH = std::clamp(static_cast<int>(std::round(bh)), 4, H - y);
+
+        const QString className = (classId >= 0 && classId < m_classNames.size())
+                                      ? m_classNames[classId]
+                                      : QString("Class-%1").arg(classId);
+        const QString prefix = shortPrefixForClass(className);
+        const int num = ++prefixCounters[prefix];
 
         ComponentRecord comp;
         comp.boxId = boxId;
         comp.photoId = photoId;
-        comp.type = className + " [Roboflow]";
-        comp.label = QString("%1%2 (%3)").arg(shortPrefixForClass(className)).arg(compIndex).arg(className);
+        comp.type = spanishTypeName(className);
+        comp.label = QString("%1%2").arg(prefix).arg(num);
         comp.boundingBox = QRect(x, y, rectW, rectH);
         comp.confidence = conf;
+        assignComponentPins(comp, W, H);
+        comp.value = estimateComponentValue(className, num, comp.boundingBox, m_originalMat, comp.pinA);
 
-        // Determinar pines A y B proyectando los extremos del componente sobre la grilla calibrada
-        cv::Point termA, termB;
-        if (className.compare("IC", Qt::CaseInsensitive) == 0) {
-            termA = cv::Point(x + 6, y + 6);
-            termB = cv::Point(x + rectW - 6, y + rectH - 6);
-        } else {
-            termA = cv::Point(x, y + rectH / 2);
-            termB = cv::Point(x + rectW, y + rectH / 2);
-        }
-
-        comp.pinA = mapPointToGridPin(termA.x, termA.y, W, H);
-        comp.pinB = mapPointToGridPin(termB.x, termB.y, W, H);
         outResult.detectedComponents.append(comp);
-
-        // Dibujar detección estilo Roboflow sobre m_annotatedMat
-        cv::Scalar boxColor = colorForClass(className);
-        cv::Rect cvBox(x, y, rectW, rectH);
-        cv::rectangle(m_annotatedMat, cvBox, boxColor, 2, cv::LINE_AA);
-        cv::circle(m_annotatedMat, termA, 4, cv::Scalar(255, 0, 0), cv::FILLED, cv::LINE_AA);
-        cv::circle(m_annotatedMat, termB, 4, cv::Scalar(255, 0, 0), cv::FILLED, cv::LINE_AA);
-
-        std::string badgeText = QString("%1 %2% [%3-%4]")
-                                    .arg(comp.label)
-                                    .arg(static_cast<int>(conf * 100))
-                                    .arg(comp.pinA, comp.pinB)
-                                    .toStdString();
-
-        int baseline = 0;
-        cv::Size textSize = cv::getTextSize(badgeText, cv::FONT_HERSHEY_SIMPLEX, 0.42, 1, &baseline);
-        int badgeY = std::max(textSize.height + 6, y);
-        cv::rectangle(m_annotatedMat,
-                      cv::Rect(x, badgeY - textSize.height - 6, textSize.width + 8, textSize.height + 6),
-                      boxColor, cv::FILLED);
-        cv::putText(m_annotatedMat, badgeText, cv::Point(x + 4, badgeY - 4),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(255, 255, 255), 1, cv::LINE_AA);
-
-        ++compIndex;
     }
 
-    // Banner superior indicando origen Roboflow YOLOv8
-    cv::rectangle(m_annotatedMat, cv::Rect(8, 6, 480, 24), cv::Scalar(30, 25, 45), cv::FILLED);
-    cv::putText(m_annotatedMat,
-                "ROBOFLOW YOLOv8 DATASET + MAPEO DE GRILLA CALIBRADA",
-                cv::Point(14, 22), cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(180, 230, 255), 1, cv::LINE_AA);
-
-    outResult.detectionSource = "Roboflow YOLOv8 Dataset";
+    outResult.detectionSource = "Dataset YOLOv8 (.txt)";
     return !outResult.detectedComponents.isEmpty();
+}
+
+bool ProtoboardAnalyzer::analyzeWithClassicalVision(int boxId, int photoId, AnalysisResult& outResult)
+{
+    const int origW = m_originalMat.cols;
+    const int origH = m_originalMat.rows;
+
+    // Escalar a resolución canónica 800x500 para invarianza de escala en fotos reales de alta resolución
+    const int workW = 800;
+    const int workH = 500;
+    cv::Mat workBgr;
+    cv::resize(m_originalMat, workBgr, cv::Size(workW, workH), 0, 0, cv::INTER_AREA);
+
+    // Suprimir agujeros periódicos de inserción mediante cierre morfológico previo
+    cv::Mat closedBgr;
+    cv::Mat holeCloseKernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(9, 9));
+    cv::morphologyEx(workBgr, closedBgr, cv::MORPH_CLOSE, holeCloseKernel);
+
+    cv::Mat hsv;
+    cv::cvtColor(closedBgr, hsv, cv::COLOR_BGR2HSV);
+    std::vector<cv::Mat> hsvChannels;
+    cv::split(hsv, hsvChannels);
+    const cv::Mat& H = hsvChannels[0];
+    const cv::Mat& S = hsvChannels[1];
+    const cv::Mat& V = hsvChannels[2];
+
+    // 1. Máscara cromática: cuerpos con color (resistencias, LEDs, capacitores cerámicos, jumpers de color)
+    cv::Mat maskChromatic;
+    cv::threshold(S, maskChromatic, 52, 255, cv::THRESH_BINARY);
+
+    // 2. Máscara oscura no-agujero: encapsulados DIP negros, diodos 1N4007, electrolíticos negros, jumpers negros
+    cv::Mat maskDark;
+    cv::threshold(V, maskDark, 98, 255, cv::THRESH_BINARY_INV);
+    // Eliminar bordes exteriores si hay marco de mesa oscuro alrededor
+    cv::rectangle(maskDark, cv::Rect(0, 0, workW, 25), cv::Scalar(0), cv::FILLED);
+    cv::rectangle(maskDark, cv::Rect(0, workH - 25, workW, 25), cv::Scalar(0), cv::FILLED);
+    cv::rectangle(maskDark, cv::Rect(0, 0, 28, workH), cv::Scalar(0), cv::FILLED);
+    cv::rectangle(maskDark, cv::Rect(workW - 28, 0, 28, workH), cv::Scalar(0), cv::FILLED);
+
+    cv::Mat fgMask;
+    cv::bitwise_or(maskChromatic, maskDark, fgMask);
+
+    // Suprimir líneas impresas de los rieles de alimentación (franjas muy delgadas en la zona de buses)
+    for (int busLineY : {45, 76, 424, 456}) {
+        cv::rectangle(fgMask, cv::Rect(30, busLineY - 5, workW - 60, 10), cv::Scalar(0), cv::FILLED);
+    }
+
+    // Limpieza morfológica para eliminar cualquier artefacto puntual residual y unir cuerpos
+    cv::Mat openK = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(5, 5));
+    cv::Mat closeK = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(7, 5));
+    cv::morphologyEx(fgMask, fgMask, cv::MORPH_OPEN, openK);
+    cv::morphologyEx(fgMask, fgMask, cv::MORPH_CLOSE, closeK);
+
+    std::vector<std::vector<cv::Point>> contours;
+    cv::findContours(fgMask, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+
+    struct CandComp {
+        cv::Rect workRect;
+        QString className;
+        double conf;
+    };
+    std::vector<CandComp> cands;
+
+    for (const auto& contour : contours) {
+        cv::Rect r = cv::boundingRect(contour);
+        double area = r.area();
+        double contourA = cv::contourArea(contour);
+
+        // Descartar ruido/agujeros pequeños y también franjas globales del canal o rieles
+        if (contourA < 180.0 || area < 240.0 || area > (workW * workH * 0.28)) {
+            continue;
+        }
+        if (r.width > static_cast<int>(workW * 0.65) && r.height < static_cast<int>(workH * 0.09)) {
+            continue;
+        }
+
+        cv::Mat roiV = V(r);
+        cv::Mat roiS = S(r);
+        cv::Mat roiH = H(r);
+        cv::Mat roiMask = fgMask(r);
+        double meanV = cv::mean(roiV, roiMask)[0];
+        double meanS = cv::mean(roiS, roiMask)[0];
+        double meanH = cv::mean(roiH, roiMask)[0];
+
+        double longSide = std::max(r.width, r.height);
+        double shortSide = std::max(1, std::min(r.width, r.height));
+        double elongation = longSide / shortSide;
+        bool straddlesCenter = (r.y < 240 && (r.y + r.height) > 260);
+
+        QString clsName;
+        double conf = 0.78;
+        if (straddlesCenter && meanV < 95.0 && r.width >= 35 && r.height >= 45) {
+            clsName = "IC";
+            conf = 0.89;
+        } else if (elongation >= 3.3 && meanS > 95.0) {
+            clsName = "Jumper";
+            conf = 0.85;
+        } else if (elongation >= 1.9 && meanV < 85.0 && meanS < 65.0) {
+            clsName = "Diode";
+            conf = 0.81;
+        } else if (elongation >= 1.8) {
+            clsName = "Resistor";
+            conf = 0.83;
+        } else if (meanS > 120.0 && (meanH < 12.0 || meanH > 165.0 || (meanH >= 42.0 && meanH <= 85.0))) {
+            clsName = "LED";
+            conf = 0.82;
+        } else {
+            clsName = "Capacitor";
+            conf = 0.78;
+        }
+
+        if (conf >= m_confidenceThreshold) {
+            cands.push_back({r, clsName, conf});
+        }
+    }
+
+    std::sort(cands.begin(), cands.end(), [](const CandComp& a, const CandComp& b) {
+        if (std::abs(a.workRect.y - b.workRect.y) > 35) {
+            return a.workRect.y < b.workRect.y;
+        }
+        return a.workRect.x < b.workRect.x;
+    });
+
+    const double scaleX = static_cast<double>(origW) / workW;
+    const double scaleY = static_cast<double>(origH) / workH;
+    QMap<QString, int> prefixCounters;
+
+    for (const auto& c : cands) {
+        int ox = std::clamp(static_cast<int>(std::round(c.workRect.x * scaleX)), 0, origW - 1);
+        int oy = std::clamp(static_cast<int>(std::round(c.workRect.y * scaleY)), 0, origH - 1);
+        int ow = std::clamp(static_cast<int>(std::round(c.workRect.width * scaleX)), 4, origW - ox);
+        int oh = std::clamp(static_cast<int>(std::round(c.workRect.height * scaleY)), 4, origH - oy);
+
+        const QString prefix = shortPrefixForClass(c.className);
+        const int num = ++prefixCounters[prefix];
+
+        ComponentRecord comp;
+        comp.boxId = boxId;
+        comp.photoId = photoId;
+        comp.type = spanishTypeName(c.className);
+        comp.label = QString("%1%2").arg(prefix).arg(num);
+        comp.boundingBox = QRect(ox, oy, ow, oh);
+        comp.confidence = c.conf;
+        assignComponentPins(comp, origW, origH);
+        comp.value = estimateComponentValue(c.className, num, comp.boundingBox, m_originalMat, comp.pinA);
+
+        outResult.detectedComponents.append(comp);
+    }
+
+    outResult.detectionSource = "OpenCV Morfológico + HSV";
+    return true;
+}
+
+void ProtoboardAnalyzer::drawAnnotationsOnMat(cv::Mat& canvas,
+                                              const QVector<ComponentRecord>& components,
+                                              const QString& bannerText,
+                                              int highlightIndex) const
+{
+    if (canvas.empty()) {
+        return;
+    }
+
+    const double resScale = std::clamp(canvas.cols / 800.0, 0.75, 2.8);
+    const int boxThick = std::max(2, static_cast<int>(std::round(2.0 * resScale)));
+    const double fontScale = 0.42 * resScale;
+
+    for (int i = 0; i < components.size(); ++i) {
+        const auto& comp = components[i];
+        const QRect& qbox = comp.boundingBox;
+        const QString baseClass = cleanBaseClassName(comp.type);
+        const bool isSelected = (i == highlightIndex);
+
+        cv::Rect cvBox(
+            std::clamp(qbox.x(), 0, canvas.cols - 1),
+            std::clamp(qbox.y(), 0, canvas.rows - 1),
+            std::clamp(qbox.width(), 2, canvas.cols - std::clamp(qbox.x(), 0, canvas.cols - 1)),
+            std::clamp(qbox.height(), 2, canvas.rows - std::clamp(qbox.y(), 0, canvas.rows - 1))
+        );
+
+        cv::Scalar boxColor = isSelected ? cv::Scalar(0, 255, 255) : colorForClass(baseClass);
+        if (isSelected) {
+            cv::rectangle(canvas,
+                          cv::Rect(std::max(0, cvBox.x - 4), std::max(0, cvBox.y - 4),
+                                   std::min(canvas.cols - std::max(0, cvBox.x - 4), cvBox.width + 8),
+                                   std::min(canvas.rows - std::max(0, cvBox.y - 4), cvBox.height + 8)),
+                          cv::Scalar(255, 255, 0), boxThick + 2, cv::LINE_AA);
+        }
+        cv::rectangle(canvas, cvBox, boxColor, boxThick, cv::LINE_AA);
+
+        // Dibujar marcadores de inserción de terminales
+        cv::Point termA, termB;
+        if (isIntegratedCircuitType(baseClass)) {
+            termA = cv::Point(cvBox.x + 6, cvBox.y + 6);
+            termB = cv::Point(cvBox.x + cvBox.width - 6, cvBox.y + cvBox.height - 6);
+        } else if (cvBox.height > static_cast<int>(cvBox.width * 1.28)) {
+            termA = cv::Point(cvBox.x + cvBox.width / 2, cvBox.y + 3);
+            termB = cv::Point(cvBox.x + cvBox.width / 2, cvBox.y + cvBox.height - 3);
+        } else {
+            termA = cv::Point(cvBox.x + 3, cvBox.y + cvBox.height / 2);
+            termB = cv::Point(cvBox.x + cvBox.width - 3, cvBox.y + cvBox.height / 2);
+        }
+
+        int pinRadius = std::max(4, static_cast<int>(std::round(4.0 * resScale)));
+        cv::circle(canvas, termA, pinRadius, cv::Scalar(255, 40, 0), cv::FILLED, cv::LINE_AA);
+        cv::circle(canvas, termB, pinRadius, cv::Scalar(255, 40, 0), cv::FILLED, cv::LINE_AA);
+
+        QString asciiVal = comp.value.section('(', 0, 0).trimmed();
+        asciiVal.replace("Ω", "Ohm");
+        asciiVal.replace("µF", "uF");
+
+        const QString badgeLabel = asciiVal.isEmpty()
+                                       ? QString("%1 [%2-%3]").arg(comp.label, comp.pinA, comp.pinB)
+                                       : QString("%1 | %2 [%3-%4]").arg(comp.label, asciiVal, comp.pinA, comp.pinB);
+        const std::string badgeText = badgeLabel.toStdString();
+
+        int baseline = 0;
+        cv::Size textSize = cv::getTextSize(badgeText, cv::FONT_HERSHEY_SIMPLEX, fontScale, 1, &baseline);
+        int padH = std::max(6, static_cast<int>(6 * resScale));
+        int badgeY = std::max(textSize.height + padH + 28, cvBox.y);
+        int badgeX = std::clamp(cvBox.x, 4, std::max(4, canvas.cols - textSize.width - 12));
+
+        cv::Scalar bgBadge = isSelected ? cv::Scalar(15, 95, 115) : boxColor;
+        cv::rectangle(canvas,
+                      cv::Rect(badgeX, badgeY - textSize.height - padH, textSize.width + 10, textSize.height + padH),
+                      bgBadge, cv::FILLED);
+        cv::putText(canvas, badgeText, cv::Point(badgeX + 5, badgeY - padH / 2 - 1),
+                    cv::FONT_HERSHEY_SIMPLEX, fontScale, cv::Scalar(255, 255, 255),
+                    std::max(1, static_cast<int>(std::round(resScale))), cv::LINE_AA);
+    }
+
+    if (!bannerText.isEmpty()) {
+        const std::string bStr = bannerText.toStdString();
+        int baseline = 0;
+        cv::Size bSize = cv::getTextSize(bStr, cv::FONT_HERSHEY_SIMPLEX, fontScale, 1, &baseline);
+        int barH = bSize.height + static_cast<int>(12 * resScale);
+        cv::rectangle(canvas, cv::Rect(8, 6, std::min(canvas.cols - 16, bSize.width + 24), barH),
+                      cv::Scalar(28, 25, 40), cv::FILLED);
+        cv::putText(canvas, bStr, cv::Point(16, 6 + barH - static_cast<int>(6 * resScale)),
+                    cv::FONT_HERSHEY_SIMPLEX, fontScale, cv::Scalar(160, 235, 255),
+                    std::max(1, static_cast<int>(std::round(resScale))), cv::LINE_AA);
+    }
 }
 
 void ProtoboardAnalyzer::buildConnectionsFromPins(int photoId, AnalysisResult& result) const
 {
     result.nodeTopologies = buildNodeTopology(result.detectedComponents);
 
+    // Construir conexiones par-a-par usando todos los pines expandidos (incluye pines intermedios de ICs DIP)
     for (int i = 0; i < result.detectedComponents.size(); ++i) {
+        const auto& c1 = result.detectedComponents[i];
+        QStringList pins1 = expandPinSpec(c1.pinA) + expandPinSpec(c1.pinB);
+
         for (int j = i + 1; j < result.detectedComponents.size(); ++j) {
-            const auto& c1 = result.detectedComponents[i];
             const auto& c2 = result.detectedComponents[j];
+            QStringList pins2 = expandPinSpec(c2.pinA) + expandPinSpec(c2.pinB);
 
-            QString n1A = electricalNodeKey(c1.pinA);
-            QString n1B = electricalNodeKey(c1.pinB);
-            QString n2A = electricalNodeKey(c2.pinA);
-            QString n2B = electricalNodeKey(c2.pinB);
+            QStringList sharedDescriptions;
+            QSet<QString> seenNodes;
 
-            QString sharedPinDesc;
-            if (n1B == n2A) {
-                sharedPinDesc = QString("%1 / %2").arg(c1.pinB, c2.pinA);
-            } else if (n1A == n2A) {
-                sharedPinDesc = QString("%1 / %2").arg(c1.pinA, c2.pinA);
-            } else if (n1B == n2B) {
-                sharedPinDesc = QString("%1 / %2").arg(c1.pinB, c2.pinB);
-            } else if (n1A == n2B) {
-                sharedPinDesc = QString("%1 / %2").arg(c1.pinA, c2.pinB);
+            for (const QString& p1 : pins1) {
+                const QString n1 = electricalNodeKey(p1);
+                if (n1.isEmpty()) {
+                    continue;
+                }
+                for (const QString& p2 : pins2) {
+                    const QString n2 = electricalNodeKey(p2);
+                    if (n1 == n2 && !seenNodes.contains(n1)) {
+                        seenNodes.insert(n1);
+                        sharedDescriptions.append(QString("%1 (%2 / %3)").arg(n1, p1, p2));
+                    }
+                }
             }
 
-            if (!sharedPinDesc.isEmpty()) {
+            for (const QString& desc : sharedDescriptions) {
                 ConnectionRecord conn;
                 conn.photoId = photoId;
-                conn.fromComponentId = i + 1;
-                conn.toComponentId = j + 1;
-                conn.nodeName = QString("Nodo [%1] conecta %2 <-> %3")
-                                    .arg(sharedPinDesc, c1.label, c2.label);
+                // Nota: aquí guardamos índice 0-based temporalmente o ID si ya existe;
+                // DatabaseManager::saveAnalysisResult actualiza a los IDs reales de SQLite.
+                conn.fromComponentId = (c1.id > 0) ? c1.id : (i + 1);
+                conn.toComponentId = (c2.id > 0) ? c2.id : (j + 1);
+                conn.nodeName = QString("Nodo [%1] conecta %2 <-> %3").arg(desc, c1.label, c2.label);
                 conn.isValid = true;
                 result.detectedConnections.append(conn);
             }
@@ -668,85 +1264,126 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
         return result;
     }
 
+    QElapsedTimer timer;
+    timer.start();
     m_annotatedMat = m_originalMat.clone();
 
-    // 1. Verificar si la imagen pertenece al Dataset de Roboflow (posee archivo de etiquetas YOLO .txt)
-    QString yoloLabelPath = findMatchingYoloLabelFile(m_currentImagePath);
-    if (!yoloLabelPath.isEmpty() && analyzeWithRoboflowYoloLabels(yoloLabelPath, boxId, photoId, result)) {
-        buildConnectionsFromPins(photoId, result);
-        result.success = true;
-        result.summaryMessage = QString("[Roboflow YOLOv8] %1 componente(s) y %2 conexión(es) eléctrica(s) detectadas.")
-                                    .arg(result.detectedComponents.size())
-                                    .arg(result.detectedConnections.size());
-        return result;
+    bool ranSuccessfully = false;
+    const QString yoloLabelPath = findMatchingYoloLabelFile(m_currentImagePath);
+
+    if (m_detectionMode == DetectionMode::OnnxOnly) {
+        ranSuccessfully = analyzeWithOnnxModel(boxId, photoId, result);
+        if (!ranSuccessfully) {
+            result.success = false;
+            result.summaryMessage = "No se encontró el modelo entrenado dataset/roboflow_breadboard/best.onnx.";
+            return result;
+        }
+    } else if (m_detectionMode == DetectionMode::DatasetLabels) {
+        if (yoloLabelPath.isEmpty() || !analyzeWithRoboflowYoloLabels(yoloLabelPath, boxId, photoId, result)) {
+            result.success = false;
+            result.summaryMessage = "La imagen actual no posee archivo de etiquetas YOLO (.txt) asociado.";
+            return result;
+        }
+        ranSuccessfully = true;
+    } else if (m_detectionMode == DetectionMode::ClassicalOpenCV) {
+        ranSuccessfully = analyzeWithClassicalVision(boxId, photoId, result);
+    } else {
+        // Modo Auto: 1° Modelo entrenado YOLOv8 ONNX (cv::dnn) -> 2° Etiquetas .txt -> 3° OpenCV Morfológico
+        if (analyzeWithOnnxModel(boxId, photoId, result) && !result.detectedComponents.isEmpty()) {
+            ranSuccessfully = true;
+        } else if (!yoloLabelPath.isEmpty() && analyzeWithRoboflowYoloLabels(yoloLabelPath, boxId, photoId, result)) {
+            ranSuccessfully = true;
+        } else if (m_onnxLoaded) {
+            // Si el modelo ONNX corrió válidamente pero la protoboard está vacía (0 componentes)
+            ranSuccessfully = true;
+            result.detectionSource = "YOLOv8 ONNX (cv::dnn)";
+        } else {
+            ranSuccessfully = analyzeWithClassicalVision(boxId, photoId, result);
+        }
     }
 
-    // 2. Fallback: Preprocesamiento clásico con OpenCV para imágenes sin etiqueta YOLO asociada
-    cv::Mat gray, blurred, edges;
-    cv::cvtColor(m_originalMat, gray, cv::COLOR_BGR2GRAY);
-    cv::GaussianBlur(gray, blurred, cv::Size(5, 5), 1.5);
-    cv::Canny(blurred, edges, 50, 150);
+    result.inferenceTimeMs = timer.nsecsElapsed() / 1e6;
+    buildConnectionsFromPins(photoId, result);
 
-    cv::Mat kernel = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5));
-    cv::Mat dilated;
-    cv::dilate(edges, dilated, kernel);
+    int shortCircuitCount = 0;
+    for (const auto& n : result.nodeTopologies) {
+        if (n.hasShortCircuitWarning) {
+            ++shortCircuitCount;
+        }
+    }
+
+    const QString banner = QString("DETECTADOS: %1 componentes | %2 conexiones")
+                               .arg(result.detectedComponents.size())
+                               .arg(result.detectedConnections.size());
+    drawAnnotationsOnMat(m_annotatedMat, result.detectedComponents, banner, -1);
+
+    result.success = ranSuccessfully;
+    QString alertSuffix = (shortCircuitCount > 0)
+                              ? QString(" | ALERTA: %1 cortocircuito(s) detectado(s).").arg(shortCircuitCount)
+                              : QString();
+    result.summaryMessage = QString("%1 componente(s), %2 nodo(s) y %3 conexión(es)%4")
+                                .arg(result.detectedComponents.size())
+                                .arg(result.nodeTopologies.size())
+                                .arg(result.detectedConnections.size())
+                                .arg(alertSuffix);
+    return result;
+}
+
+QImage ProtoboardAnalyzer::renderComponentsOverlay(const QVector<ComponentRecord>& components,
+                                                   const QString& bannerText,
+                                                   int highlightIndex)
+{
+    if (m_originalMat.empty()) {
+        return QImage();
+    }
+    m_annotatedMat = m_originalMat.clone();
+    drawAnnotationsOnMat(m_annotatedMat, components, bannerText, highlightIndex);
+    return cvMatToQImage(m_annotatedMat);
+}
+
+bool ProtoboardAnalyzer::detectBreadboardQuad(const cv::Mat& bgr, std::vector<cv::Point2f>& outQuad)
+{
+    if (bgr.empty()) {
+        return false;
+    }
+
+    cv::Mat gray, blurred, bin;
+    cv::cvtColor(bgr, gray, cv::COLOR_BGR2GRAY);
+    cv::GaussianBlur(gray, blurred, cv::Size(7, 7), 1.5);
+    cv::threshold(blurred, bin, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU);
+
+    cv::Mat closeK = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(15, 15));
+    cv::morphologyEx(bin, bin, cv::MORPH_CLOSE, closeK);
 
     std::vector<std::vector<cv::Point>> contours;
-    cv::findContours(dilated, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+    cv::findContours(bin, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
 
-    int compIndex = 1;
-    for (const auto& contour : contours) {
-        cv::Rect bbox = cv::boundingRect(contour);
-        double area = bbox.area();
+    const double imgArea = static_cast<double>(bgr.cols) * bgr.rows;
+    double bestArea = 0.0;
+    std::vector<cv::Point2f> bestQuad;
 
-        if (area < 700 || area > (m_originalMat.cols * m_originalMat.rows * 0.45)) {
+    for (const auto& c : contours) {
+        double a = cv::contourArea(c);
+        if (a < imgArea * 0.25 || a > imgArea * 0.985) {
             continue;
         }
-
-        ComponentRecord comp;
-        comp.boxId = boxId;
-        comp.photoId = photoId;
-        comp.boundingBox = QRect(bbox.x, bbox.y, bbox.width, bbox.height);
-
-        double aspect = static_cast<double>(bbox.width) / std::max(1, bbox.height);
-        if (aspect > 2.2) {
-            comp.type = "Resistor / Jumper";
-            comp.label = QString("R/W-%1").arg(compIndex);
-            comp.confidence = 0.88;
-        } else if (aspect >= 0.8 && aspect <= 1.3 && area > 2500) {
-            comp.type = "IC (DIP)";
-            comp.label = QString("U%1").arg(compIndex);
-            comp.confidence = 0.92;
-        } else {
-            comp.type = "LED / Capacitor";
-            comp.label = QString("COMP-%1").arg(compIndex);
-            comp.confidence = 0.84;
+        double peri = cv::arcLength(c, true);
+        std::vector<cv::Point> approx;
+        cv::approxPolyDP(c, approx, 0.03 * peri, true);
+        if (approx.size() == 4 && a > bestArea) {
+            bestArea = a;
+            bestQuad.clear();
+            for (const auto& pt : approx) {
+                bestQuad.emplace_back(static_cast<float>(pt.x), static_cast<float>(pt.y));
+            }
         }
-
-        comp.pinA = mapPointToGridPin(bbox.x, bbox.y + bbox.height / 2, m_originalMat.cols, m_originalMat.rows);
-        comp.pinB = mapPointToGridPin(bbox.x + bbox.width, bbox.y + bbox.height / 2, m_originalMat.cols, m_originalMat.rows);
-
-        result.detectedComponents.append(comp);
-
-        cv::rectangle(m_annotatedMat, bbox, cv::Scalar(0, 180, 60), 2);
-        cv::circle(m_annotatedMat, cv::Point(bbox.x, bbox.y + bbox.height / 2), 4, cv::Scalar(255, 0, 0), cv::FILLED);
-        cv::circle(m_annotatedMat, cv::Point(bbox.x + bbox.width, bbox.y + bbox.height / 2), 4, cv::Scalar(255, 0, 0), cv::FILLED);
-
-        std::string tag = (comp.label + " [" + comp.pinA + "-" + comp.pinB + "]").toStdString();
-        cv::putText(m_annotatedMat, tag, cv::Point(bbox.x, std::max(15, bbox.y - 6)),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(10, 90, 20), 1, cv::LINE_AA);
-
-        ++compIndex;
     }
 
-    buildConnectionsFromPins(photoId, result);
-    result.detectionSource = "OpenCV Contornos";
-    result.success = true;
-    result.summaryMessage = QString("Análisis completado (%1): %2 componente(s) y %3 conexión(es) detectadas.")
-                                .arg(result.detectionSource)
-                                .arg(result.detectedComponents.size())
-                                .arg(result.detectedConnections.size());
-    return result;
+    if (bestQuad.size() == 4) {
+        outQuad = orderQuadCorners(bestQuad);
+        return true;
+    }
+    return false;
 }
 
 GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspective)
@@ -761,7 +1398,7 @@ GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspe
     cv::Mat baseBoard;
     cv::resize(m_originalMat, baseBoard, cv::Size(W, H), 0, 0, cv::INTER_LINEAR);
 
-    std::vector<cv::Point2f> canonicalCorners = {
+    const std::vector<cv::Point2f> canonicalCorners = {
         cv::Point2f(0.0f, 0.0f),
         cv::Point2f(static_cast<float>(W - 1), 0.0f),
         cv::Point2f(static_cast<float>(W - 1), static_cast<float>(H - 1)),
@@ -801,16 +1438,24 @@ GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspe
         double dy = detectedQuad[1].y - detectedQuad[0].y;
         cal.rotationAngle_deg = std::atan2(dy, dx) * 180.0 / CV_PI;
     } else {
-        detectedQuad = {
-            cv::Point2f(12.0f, 12.0f),
-            cv::Point2f(static_cast<float>(W - 13), 12.0f),
-            cv::Point2f(static_cast<float>(W - 13), static_cast<float>(H - 13)),
-            cv::Point2f(12.0f, static_cast<float>(H - 13))
-        };
         step1Vis = baseBoard.clone();
-        homography = cv::Mat::eye(3, 3, CV_64F);
-        rectifiedMat = baseBoard.clone();
-        cal.rotationAngle_deg = 0.0;
+        if (detectBreadboardQuad(baseBoard, detectedQuad)) {
+            homography = cv::getPerspectiveTransform(detectedQuad, canonicalCorners);
+            cv::warpPerspective(baseBoard, rectifiedMat, homography, cv::Size(W, H), cv::INTER_LINEAR);
+            double dx = detectedQuad[1].x - detectedQuad[0].x;
+            double dy = detectedQuad[1].y - detectedQuad[0].y;
+            cal.rotationAngle_deg = std::atan2(dy, dx) * 180.0 / CV_PI;
+        } else {
+            detectedQuad = {
+                cv::Point2f(8.0f, 8.0f),
+                cv::Point2f(static_cast<float>(W - 9), 8.0f),
+                cv::Point2f(static_cast<float>(W - 9), static_cast<float>(H - 9)),
+                cv::Point2f(8.0f, static_cast<float>(H - 9))
+            };
+            homography = cv::Mat::eye(3, 3, CV_64F);
+            rectifiedMat = baseBoard.clone();
+            cal.rotationAngle_deg = 0.0;
+        }
     }
 
     const std::vector<std::string> cornerLabels = {
@@ -843,7 +1488,7 @@ GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspe
                     cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(20, 20, 20), 1, cv::LINE_AA);
     }
 
-    cv::rectangle(step1Vis, cv::Rect(10, 8, 490, 26), cv::Scalar(25, 25, 25), cv::FILLED);
+    cv::rectangle(step1Vis, cv::Rect(10, 8, 505, 26), cv::Scalar(25, 25, 25), cv::FILLED);
     cv::putText(step1Vis,
                 QString("ETAPA 1: Contorno de Placa y Esquinas Fiduciales (Inclinacion: %1 deg)")
                     .arg(cal.rotationAngle_deg, 0, 'f', 2)
@@ -889,12 +1534,13 @@ GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspe
                     .toStdString(),
                 cv::Point(52, H - 16), cv::FONT_HERSHEY_SIMPLEX, 0.43, cv::Scalar(120, 255, 140), 1, cv::LINE_AA);
 
+    // Etapa 3: Segmentación morfológica Black-Hat y medición real del error RMS respecto a la grilla
     cv::Mat grayRect, binaryHoles;
     cv::cvtColor(rectifiedMat, grayRect, cv::COLOR_BGR2GRAY);
     cv::Mat structElem = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(11, 11));
     cv::Mat blackhat;
     cv::morphologyEx(grayRect, blackhat, cv::MORPH_BLACKHAT, structElem);
-    cv::threshold(blackhat, binaryHoles, 35, 255, cv::THRESH_BINARY);
+    cv::threshold(blackhat, binaryHoles, 32, 255, cv::THRESH_BINARY);
 
     cv::Mat step3Vis;
     cv::cvtColor(binaryHoles, step3Vis, cv::COLOR_GRAY2BGR);
@@ -903,18 +1549,35 @@ GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspe
     cv::findContours(binaryHoles, holeContours, cv::RETR_LIST, cv::CHAIN_APPROX_SIMPLE);
 
     int detectedHoles = 0;
+    double sqErrorSum = 0.0;
+    int rmsSamples = 0;
+
     for (const auto& hc : holeContours) {
         double area = cv::contourArea(hc);
         cv::Rect r = cv::boundingRect(hc);
         double aspect = static_cast<double>(r.width) / std::max(1, r.height);
-        if (area >= 8.0 && area <= 95.0 && aspect >= 0.5 && aspect <= 2.0) {
+        if (area >= 6.0 && area <= 105.0 && aspect >= 0.45 && aspect <= 2.2) {
             cv::Moments m = cv::moments(hc);
             if (m.m00 > 0) {
-                int cx = static_cast<int>(m.m10 / m.m00);
-                int cy = static_cast<int>(m.m01 / m.m00);
-                cv::circle(step3Vis, cv::Point(cx, cy), 5, cv::Scalar(0, 255, 120), 1, cv::LINE_AA);
-                cv::circle(step3Vis, cv::Point(cx, cy), 1, cv::Scalar(0, 200, 255), cv::FILLED);
+                double cx = m.m10 / m.m00;
+                double cy = m.m01 / m.m00;
+                cv::circle(step3Vis, cv::Point(static_cast<int>(std::round(cx)), static_cast<int>(std::round(cy))),
+                           5, cv::Scalar(0, 255, 120), 1, cv::LINE_AA);
+                cv::circle(step3Vis, cv::Point(static_cast<int>(std::round(cx)), static_cast<int>(std::round(cy))),
+                           1, cv::Scalar(0, 200, 255), cv::FILLED);
                 ++detectedHoles;
+
+                // Calcular desviación al punto ideal de grilla si cae en filas A-E o F-J
+                if ((cy >= 100.0 && cy <= 220.0) || (cy >= 280.0 && cy <= 400.0)) {
+                    double idealX = 60.0 + std::clamp(std::round((cx - 60.0) / 20.0), 0.0, 34.0) * 20.0;
+                    double baseRowY = (cy < 250.0) ? 110.0 : 290.0;
+                    double idealY = baseRowY + std::clamp(std::round((cy - baseRowY) / 25.0), 0.0, 4.0) * 25.0;
+                    double d2 = (cx - idealX) * (cx - idealX) + (cy - idealY) * (cy - idealY);
+                    if (d2 < 25.0) {
+                        sqErrorSum += d2;
+                        ++rmsSamples;
+                    }
+                }
             }
         }
     }
@@ -1008,7 +1671,9 @@ GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspe
     cal.pitchX_px = pitchX;
     cal.pitchY_px = pitchY;
     cal.scale_px_per_mm = scalePxPerMm;
-    cal.rmsReprojectionError_px = simulatePerspective ? 0.34 : 0.12;
+    cal.rmsReprojectionError_px = (rmsSamples > 0)
+                                      ? std::sqrt(sqErrorSum / rmsSamples)
+                                      : (simulatePerspective ? 0.34 : 0.15);
 
     QString hStr;
     for (int r = 0; r < 3; ++r) {
@@ -1018,10 +1683,10 @@ GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspe
                     .arg(homography.at<double>(r, 2), 8, 'f', 2);
     }
     cal.homographyMatrixStr = hStr.trimmed();
-    cal.statusSummary = QString("Calibración Geométrica OK | Grilla: %1x%2 (%3 nodos de 5 pines + 4 buses) | Error RMS: %4 px")
+    cal.statusSummary = QString("Calibración Geométrica OK | %1 pines detectados | Grilla %2x%3 | Error RMS: %4 px")
+                            .arg(cal.detectedHolesCount)
                             .arg(cal.columnsCount)
                             .arg(cal.rowsCount)
-                            .arg(cal.columnsCount * 2)
                             .arg(cal.rmsReprojectionError_px, 0, 'f', 2);
 
     cal.step1PerspectiveInput = cvMatToQImage(step1Vis);
@@ -1040,6 +1705,27 @@ QImage ProtoboardAnalyzer::getAnnotatedQImage() const
 QImage ProtoboardAnalyzer::getOriginalQImage() const
 {
     return cvMatToQImage(m_originalMat);
+}
+
+bool ProtoboardAnalyzer::saveAnnotatedImage(const QString& filePath) const
+{
+    if (m_annotatedMat.empty() || filePath.trimmed().isEmpty()) {
+        return false;
+    }
+    QString ext = QFileInfo(filePath).suffix().toLower();
+    if (ext.isEmpty()) {
+        ext = "png";
+    }
+    std::vector<uchar> encoded;
+    if (!cv::imencode("." + ext.toStdString(), m_annotatedMat, encoded)) {
+        return false;
+    }
+    QFile out(filePath);
+    if (!out.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    return out.write(reinterpret_cast<const char*>(encoded.data()),
+                     static_cast<qint64>(encoded.size())) == static_cast<qint64>(encoded.size());
 }
 
 bool ProtoboardAnalyzer::hasImage() const

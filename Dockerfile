@@ -1,9 +1,9 @@
-# Imagen base Ubuntu 24.04 LTS (incluye Qt 6.4+ y OpenCV 4.6+ en repositorios oficiales)
+# Imagen base Ubuntu 24.04 LTS (incluye Qt 6.4+, OpenCV 4.6+ y Python 3.12 en repositorios oficiales)
 FROM ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Instalar herramientas de compilación, Qt 6 (Base, Widgets, SQL + SQLite), OpenCV y herramientas de depuración
+# Instalar herramientas de compilación C++, Qt 6 (Widgets + SQLite), OpenCV (incl. cv::dnn) y Python 3
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     clang \
@@ -17,6 +17,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rsync \
     openssh-client \
     locales \
+    ca-certificates \
+    # Python 3 para scripts de dataset y entrenamiento YOLOv8
+    python3 \
+    python3-pip \
+    python3-venv \
     # Qt 6 paquetes de desarrollo y plugins SQL/GUI
     qt6-base-dev \
     qt6-base-dev-tools \
@@ -38,9 +43,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxcb-xfixes0 \
     libxcb-xinerama0 \
     libxcb-xkb1 \
-    # OpenCV completo C++
+    # OpenCV completo C++ (core, imgproc, calib3d, dnn)
     libopencv-dev \
-    # SQLite CLI para inspección opcional
+    # SQLite CLI
     sqlite3 \
     libsqlite3-dev \
     && ln -sf /usr/bin/qmake6 /usr/bin/qmake \
@@ -51,8 +56,6 @@ ENV LANG=en_US.UTF-8
 ENV LANGUAGE=en_US:en
 ENV LC_ALL=en_US.UTF-8
 
-# Directorio de trabajo donde se montará el proyecto
 WORKDIR /workspace
 
-# Mantener el contenedor disponible si se levanta con docker compose
 CMD ["sleep", "infinity"]

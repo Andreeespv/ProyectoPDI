@@ -1,13 +1,23 @@
 #pragma once
 
 #include <QImage>
+#include <QPoint>
+#include <QRect>
 #include <QString>
 #include <QStringList>
-#include <QRect>
-#include <QPoint>
 #include <QVector>
 
 namespace pdi {
+
+/**
+ * @brief Modo de inferencia/detección seleccionable en el pipeline de visión.
+ */
+enum class DetectionMode {
+    Auto = 0,          // Prioriza YOLOv8 ONNX (cv::dnn) -> Etiquetas YOLO (.txt) -> OpenCV Morfológico
+    OnnxOnly = 1,      // Fuerza inferencia neuronal con el modelo entrenado best.onnx
+    DatasetLabels = 2, // Usa anotaciones YOLOv8 (.txt) del dataset si existen
+    ClassicalOpenCV = 3 // Usa segmentación morfológica + color HSV de OpenCV
+};
 
 /**
  * @brief Representa una "Caja" o kit físico de componentes asociado a una o más protoboards.
@@ -37,11 +47,12 @@ struct ComponentRecord {
     int id = -1;
     int boxId = -1;
     int photoId = -1;
-    QString type;        // Ej: "Resistor", "LED", "Capacitor", "IC", "Jumper", "Diode"
-    QString label;       // Ej: "R1 (Resistor)", "LED1"
+    QString type;        // Ej: "Resistencia", "LED", "Condensador", "Circuito Integrado", "Cable Puente", "Diodo"
+    QString label;       // Ej: "R1", "LED1", "C1", "U1"
+    QString value;       // Ej: "220 Ω", "1 kΩ", "100 nF", "Rojo (2.0 V)", "NE555 (DIP-8)"
     QRect boundingBox;   // Coordenadas (x, y, width, height) en la imagen
-    QString pinA;        // Nodo/fila en la protoboard (ej. "C5")
-    QString pinB;        // Nodo/fila en la protoboard (ej. "C11")
+    QString pinA;        // Nodo/fila en la protoboard (ej. "C5" o "E16..E19" para IC DIP)
+    QString pinB;        // Nodo/fila en la protoboard (ej. "C11" o "F16..F19" para IC DIP)
     double confidence = 0.0;
 };
 
@@ -53,7 +64,7 @@ struct ConnectionRecord {
     int photoId = -1;
     int fromComponentId = -1;
     int toComponentId = -1;
-    QString nodeName;    // Ej: "Nodo Columna 11 (R1 <-> LED1)"
+    QString nodeName;    // Ej: "Nodo [C11 / E11] conecta R1 <-> LED1"
     bool isValid = true;
 };
 
@@ -65,18 +76,18 @@ struct NodeTerminalRef {
     QString componentLabel; // Ej: "R1 (Resistor)"
     QString componentType;  // Ej: "Resistor"
     QString pinName;        // Pin físico donde inserta (ej. "C11", "E11")
-    QString terminalSide;   // "PinA" o "PinB"
+    QString terminalSide;   // "PinA", "PinB" o "DIP"
 };
 
 /**
  * @brief Representa la topología de un nodo eléctrico (pista vertical de 5 pines o bus de alimentación).
  */
 struct NodeTopologyRecord {
-    QString nodeKey;                     // Clave canónica: ej. "TOP_COL_11", "BOT_COL_19", "BUS+ (Sup)"
+    QString nodeKey;                     // Clave canónica: ej. "TOP_COL_11", "BOT_COL_19", "BUS+ (SUP)"
     QString displayName;                 // Nombre legible: ej. "Pista Sup. Col 11 [A11..E11]"
     bool isPowerBus = false;             // true si pertenece a un riel VCC/GND
-    bool hasShortCircuitWarning = false; // true si un mismo componente tiene ambos pines en el mismo nodo
-    int degree = 0;                      // Número de terminales de componentes conectados a este nodo
+    bool hasShortCircuitWarning = false; // true si un componente de 2 terminales cae en el mismo nodo
+    int degree = 0;                      // Número de terminales conectados a este nodo
     QStringList occupiedPins;            // Lista de agujeros ocupados en este nodo (ej. {"C11", "E11"})
     QStringList connectedLabels;         // Etiquetas de componentes que convergen en este nodo
     QVector<NodeTerminalRef> terminals;  // Detalle de cada terminal conectado al nodo
@@ -94,13 +105,13 @@ struct ComponentQueryFilter {
 };
 
 /**
- * @brief Elemento de muestra perteneciente al dataset local exportado de Roboflow.
+ * @brief Elemento de muestra perteneciente al dataset local en formato YOLOv8.
  */
 struct RoboflowSampleItem {
     QString title;
     QString imagePath;
     QString labelPath;
-    QString splitName;   // "train", "valid", "test"
+    QString splitName;   // "valid", "train", "test"
 };
 
 /**
@@ -108,15 +119,16 @@ struct RoboflowSampleItem {
  */
 struct AnalysisResult {
     bool success = false;
-    QString detectionSource; // Ej: "Roboflow YOLOv8 Dataset", "Roboflow ONNX (cv::dnn)", "OpenCV Contornos"
+    QString detectionSource; // Ej: "YOLOv8 ONNX (cv::dnn)", "Roboflow YOLOv8 Dataset", "OpenCV Morfológico"
     QString summaryMessage;
+    double inferenceTimeMs = 0.0;
     QVector<ComponentRecord> detectedComponents;
     QVector<ConnectionRecord> detectedConnections;
     QVector<NodeTopologyRecord> nodeTopologies;
 };
 
 /**
- * @brief Datos y vistas generadas durante la demostración de calibración geométrica y detección de grilla.
+ * @brief Datos y vistas generadas durante la calibración geométrica y detección de grilla.
  */
 struct GridCalibrationResult {
     bool success = false;

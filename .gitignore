@@ -1,26 +1,56 @@
-# Build directories
+# Directorios y artefactos de compilación CMake y distribución portable
+dist/
 build/
 build-*/
 out/
 cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+CMakeCache.txt.prev
+cmake_install.cmake
+Makefile
+compile_commands.json
+CTestTestfile.cmake
+Testing/
+*_autogen/
+.cmake/
+.qt/
+qtcsettings.cmake
+ProtoboardAnalyzer
+ProtoboardAnalyzer.exe
+ProtoboardTests
+ProtoboardTests.exe
+libProtoboardCore.a
 
-# Qt Creator local user files
+# Archivos locales de Qt Creator / IDEs
 CMakeLists.txt.user*
 *.pro.user*
 .qtc_clangd/
 .qtcreator/
+.vscode/
+.idea/
 
-# Local SQLite databases & generated images
+# Bases de datos SQLite locales y reportes temporales sueltos
 *.db
 *.sqlite
 *.sqlite3
 *.db-journal
 *.db-shm
 *.db-wal
+reporte_protoboard_foto_*.csv
+reporte_protoboard_foto_*.json
+reporte_protoboard_foto_*.cir
 
-# IDE & OS files
-.vscode/
-.idea/
+# Entornos virtuales Python y ejecuciones intermedias de entrenamiento YOLO
+.venv/
+venv/
+__pycache__/
+*.pyc
+runs/
+yolov8*.pt
+yolo11*.pt
+
+# Archivos del sistema operativo
 .DS_Store
 Thumbs.db
 *~

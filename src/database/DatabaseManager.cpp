@@ -14,9 +14,45 @@
 
 namespace pdi {
 
+namespace {
+
+QString normalizeSpanishType(const QString& rawType)
+{
+    const QString lower = rawType.section('[', 0, 0).trimmed().toLower();
+    if (lower.contains("resistor") || lower.contains("resistencia")) return "Resistencia";
+    if (lower.contains("led")) return "LED";
+    if (lower.contains("ic") || lower.contains("integrado")) return "Circuito Integrado";
+    if (lower.contains("capacitor") || lower.contains("condensador")) return "Condensador";
+    if (lower.contains("diode") || lower.contains("diodo")) return "Diodo";
+    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente")) return "Cable Puente";
+    return rawType.section('[', 0, 0).trimmed();
+}
+
+QString normalizeComponentLabel(const QString& rawLabel)
+{
+    QString clean = rawLabel.section('(', 0, 0).trimmed();
+    return clean.isEmpty() ? rawLabel.trimmed() : clean;
+}
+
+QString defaultValueForType(const QString& espType, const QString& pinA)
+{
+    if (espType == "Resistencia") return "220 Ω";
+    if (espType == "Condensador") return "100 nF";
+    if (espType == "LED") return "Rojo (2.0 V)";
+    if (espType == "Circuito Integrado") {
+        const int pins = std::max(8, static_cast<int>(ProtoboardAnalyzer::expandPinSpec(pinA).size()) * 2);
+        return (pins == 8) ? "NE555 (DIP-8)" : QString("DIP-%1").arg(pins);
+    }
+    if (espType == "Diodo") return "1N4148 (0.7 V)";
+    if (espType == "Cable Puente") return "0 Ω (Continuidad)";
+    return "Estándar";
+}
+
+} // namespace
+
 DatabaseManager::DatabaseManager(const QString& dbPath)
     : m_dbPath(dbPath)
-    , m_connectionName("pdi_sqlite_connection")
+    , m_connectionName(QString("pdi_sqlite_%1").arg(reinterpret_cast<quintptr>(this), 0, 16))
 {
 }
 
@@ -49,9 +85,9 @@ bool DatabaseManager::initialize()
         return false;
     }
 
-    // Activar claves foráneas en SQLite
     QSqlQuery pragmaQuery(db);
     pragmaQuery.exec("PRAGMA foreign_keys = ON;");
+    pragmaQuery.exec("PRAGMA synchronous = NORMAL;");
 
     return createTables();
 }
@@ -74,7 +110,6 @@ bool DatabaseManager::createTables()
     QSqlDatabase db = QSqlDatabase::database(m_connectionName);
     QSqlQuery query(db);
 
-    // 1. Tabla de Cajas (Boxes)
     const QString createBoxesSql = R"(
         CREATE TABLE IF NOT EXISTS boxes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -88,7 +123,6 @@ bool DatabaseManager::createTables()
         return false;
     }
 
-    // 2. Tabla de Fotos de Protoboards (asociadas a qué Caja pertenecen)
     const QString createPhotosSql = R"(
         CREATE TABLE IF NOT EXISTS board_photos (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,7 +138,6 @@ bool DatabaseManager::createTables()
         return false;
     }
 
-    // 3. Tabla de Componentes reconocidos
     const QString createComponentsSql = R"(
         CREATE TABLE IF NOT EXISTS components (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -112,13 +145,13 @@ bool DatabaseManager::createTables()
             photo_id INTEGER NOT NULL,
             type TEXT NOT NULL,
             label TEXT,
+            value TEXT DEFAULT '',
             bbox_x INTEGER DEFAULT 0,
             bbox_y INTEGER DEFAULT 0,
             bbox_w INTEGER DEFAULT 0,
             bbox_h INTEGER DEFAULT 0,
             pin_a TEXT,
             pin_b TEXT,
-            confidence REAL DEFAULT 0.0,
             FOREIGN KEY (box_id) REFERENCES boxes(id) ON DELETE CASCADE,
             FOREIGN KEY (photo_id) REFERENCES board_photos(id) ON DELETE CASCADE
         );
@@ -128,7 +161,9 @@ bool DatabaseManager::createTables()
         return false;
     }
 
-    // 4. Tabla de Conexiones en la protoboard
+    // Migración automática si la tabla components existía sin la columna 'value'
+    query.exec("ALTER TABLE components ADD COLUMN value TEXT DEFAULT '';");
+
     const QString createConnectionsSql = R"(
         CREATE TABLE IF NOT EXISTS connections (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -145,9 +180,35 @@ bool DatabaseManager::createTables()
         return false;
     }
 
-    // Crear una caja de ejemplo inicial si la base de datos está vacía
+    // Limpiar fotos duplicadas de la misma ruta dentro de una misma Caja para que no se sumen componentes
+    query.exec(R"(
+        DELETE FROM components WHERE photo_id IN (
+            SELECT id FROM board_photos WHERE id NOT IN (
+                SELECT MAX(id) FROM board_photos GROUP BY box_id, image_path
+            )
+        );
+    )");
+    query.exec(R"(
+        DELETE FROM connections WHERE photo_id IN (
+            SELECT id FROM board_photos WHERE id NOT IN (
+                SELECT MAX(id) FROM board_photos GROUP BY box_id, image_path
+            )
+        );
+    )");
+    query.exec(R"(
+        DELETE FROM board_photos WHERE id NOT IN (
+            SELECT MAX(id) FROM board_photos GROUP BY box_id, image_path
+        );
+    )");
+
+    // Índices para acelerar consultas y filtrado por Caja / Foto
+    query.exec("CREATE INDEX IF NOT EXISTS idx_photos_box ON board_photos(box_id);");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_components_photo ON components(photo_id);");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_components_box ON components(box_id);");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_connections_photo ON connections(photo_id);");
+
     if (getAllBoxes().isEmpty()) {
-        createBox("Caja Laboratorio 01", "Kit estándar de resistencias, LEDs y cables puente");
+        createBox("Caja Laboratorio 01", "Kit estándar de resistencias, LEDs, condensadores, circuitos integrados y cables puente");
     }
 
     return true;
@@ -167,6 +228,22 @@ int DatabaseManager::createBox(const QString& name, const QString& description)
         return -1;
     }
     return query.lastInsertId().toInt();
+}
+
+bool DatabaseManager::deleteBox(int boxId)
+{
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    QSqlQuery query(db);
+    query.prepare("DELETE FROM boxes WHERE id = :id");
+    query.bindValue(":id", boxId);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return false;
+    }
+    if (getAllBoxes().isEmpty()) {
+        createBox("Caja Laboratorio 01", "Kit estándar de resistencias, LEDs, condensadores, circuitos integrados y cables puente");
+    }
+    return true;
 }
 
 QVector<BoxRecord> DatabaseManager::getAllBoxes() const
@@ -202,22 +279,55 @@ BoxRecord DatabaseManager::getBoxById(int boxId) const
     return rec;
 }
 
-int DatabaseManager::addBoardPhoto(int boxId, const QString& imagePath, const QString& notes)
+int DatabaseManager::addBoardPhoto(int boxId, const QString& imagePath, const QString& /*notes*/)
 {
     QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    const QString nowIso = QDateTime::currentDateTime().toString(Qt::ISODate);
+
+    // Si la foto ya fue analizada antes en esta misma Caja, reutilizar su ID para no duplicar ni sumar componentes
+    QSqlQuery checkQuery(db);
+    checkQuery.prepare("SELECT id FROM board_photos WHERE box_id = :box_id AND image_path = :path ORDER BY id DESC LIMIT 1");
+    checkQuery.bindValue(":box_id", boxId);
+    checkQuery.bindValue(":path", imagePath);
+    if (checkQuery.exec() && checkQuery.next()) {
+        const int existingId = checkQuery.value(0).toInt();
+        QSqlQuery updQuery(db);
+        updQuery.prepare("UPDATE board_photos SET captured_at = :captured, notes = '' WHERE id = :id");
+        updQuery.bindValue(":captured", nowIso);
+        updQuery.bindValue(":id", existingId);
+        updQuery.exec();
+        clearComponentsForPhoto(existingId);
+        return existingId;
+    }
+
     QSqlQuery query(db);
     query.prepare("INSERT INTO board_photos (box_id, image_path, captured_at, notes) "
-                  "VALUES (:box_id, :path, :captured, :notes)");
+                  "VALUES (:box_id, :path, :captured, '')");
     query.bindValue(":box_id", boxId);
     query.bindValue(":path", imagePath);
-    query.bindValue(":captured", QDateTime::currentDateTime().toString(Qt::ISODate));
-    query.bindValue(":notes", notes);
+    query.bindValue(":captured", nowIso);
 
     if (!query.exec()) {
         m_lastError = query.lastError().text();
         return -1;
     }
     return query.lastInsertId().toInt();
+}
+
+bool DatabaseManager::deleteBoardPhoto(int photoId)
+{
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    if (!clearComponentsForPhoto(photoId)) {
+        return false;
+    }
+    QSqlQuery query(db);
+    query.prepare("DELETE FROM board_photos WHERE id = :id");
+    query.bindValue(":id", photoId);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return false;
+    }
+    return true;
 }
 
 QVector<BoardPhotoRecord> DatabaseManager::getPhotosByBox(int boxId) const
@@ -260,26 +370,75 @@ BoardPhotoRecord DatabaseManager::getPhotoById(int photoId) const
     return rec;
 }
 
+bool DatabaseManager::saveAnalysisResult(int boxId, int photoId, AnalysisResult& result)
+{
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    db.transaction();
+
+    if (!clearComponentsForPhoto(photoId)) {
+        db.rollback();
+        return false;
+    }
+
+    QMap<int, int> localIdxToDbId;
+    for (int i = 0; i < result.detectedComponents.size(); ++i) {
+        result.detectedComponents[i].boxId = boxId;
+        result.detectedComponents[i].photoId = photoId;
+        int realId = addComponent(result.detectedComponents[i]);
+        if (realId < 0) {
+            db.rollback();
+            return false;
+        }
+        result.detectedComponents[i].id = realId;
+        localIdxToDbId.insert(i + 1, realId);
+    }
+
+    for (auto& conn : result.detectedConnections) {
+        conn.photoId = photoId;
+        if (localIdxToDbId.contains(conn.fromComponentId)) {
+            conn.fromComponentId = localIdxToDbId.value(conn.fromComponentId);
+        }
+        if (localIdxToDbId.contains(conn.toComponentId)) {
+            conn.toComponentId = localIdxToDbId.value(conn.toComponentId);
+        }
+        int connId = addConnection(conn);
+        if (connId < 0) {
+            db.rollback();
+            return false;
+        }
+        conn.id = connId;
+    }
+
+    result.nodeTopologies = ProtoboardAnalyzer::buildNodeTopology(result.detectedComponents);
+    return db.commit();
+}
+
 int DatabaseManager::addComponent(const ComponentRecord& comp)
 {
+    const QString cleanType = normalizeSpanishType(comp.type);
+    const QString cleanLabel = normalizeComponentLabel(comp.label);
+    const QString cleanValue = comp.value.trimmed().isEmpty()
+                                   ? defaultValueForType(cleanType, comp.pinA)
+                                   : comp.value.trimmed();
+
     QSqlDatabase db = QSqlDatabase::database(m_connectionName);
     QSqlQuery query(db);
     query.prepare(R"(
         INSERT INTO components
-        (box_id, photo_id, type, label, bbox_x, bbox_y, bbox_w, bbox_h, pin_a, pin_b, confidence)
-        VALUES (:box_id, :photo_id, :type, :label, :x, :y, :w, :h, :pin_a, :pin_b, :conf)
+        (box_id, photo_id, type, label, value, bbox_x, bbox_y, bbox_w, bbox_h, pin_a, pin_b)
+        VALUES (:box_id, :photo_id, :type, :label, :value, :x, :y, :w, :h, :pin_a, :pin_b)
     )");
     query.bindValue(":box_id", comp.boxId);
     query.bindValue(":photo_id", comp.photoId);
-    query.bindValue(":type", comp.type);
-    query.bindValue(":label", comp.label);
+    query.bindValue(":type", cleanType);
+    query.bindValue(":label", cleanLabel);
+    query.bindValue(":value", cleanValue);
     query.bindValue(":x", comp.boundingBox.x());
     query.bindValue(":y", comp.boundingBox.y());
     query.bindValue(":w", comp.boundingBox.width());
     query.bindValue(":h", comp.boundingBox.height());
     query.bindValue(":pin_a", comp.pinA);
     query.bindValue(":pin_b", comp.pinB);
-    query.bindValue(":conf", comp.confidence);
 
     if (!query.exec()) {
         m_lastError = query.lastError().text();
@@ -288,13 +447,30 @@ int DatabaseManager::addComponent(const ComponentRecord& comp)
     return query.lastInsertId().toInt();
 }
 
+bool DatabaseManager::updateComponentValue(int componentId, const QString& newValue)
+{
+    if (componentId <= 0) {
+        return false;
+    }
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+    QSqlQuery query(db);
+    query.prepare("UPDATE components SET value = :val WHERE id = :id");
+    query.bindValue(":val", newValue.trimmed());
+    query.bindValue(":id", componentId);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return false;
+    }
+    return true;
+}
+
 QVector<ComponentRecord> DatabaseManager::getComponentsByPhoto(int photoId) const
 {
     QVector<ComponentRecord> list;
     QSqlDatabase db = QSqlDatabase::database(m_connectionName);
     QSqlQuery query(db);
     query.prepare(R"(
-        SELECT id, box_id, photo_id, type, label, bbox_x, bbox_y, bbox_w, bbox_h, pin_a, pin_b, confidence
+        SELECT id, box_id, photo_id, type, label, value, bbox_x, bbox_y, bbox_w, bbox_h, pin_a, pin_b
         FROM components WHERE photo_id = :photo_id ORDER BY id ASC
     )");
     query.bindValue(":photo_id", photoId);
@@ -305,17 +481,20 @@ QVector<ComponentRecord> DatabaseManager::getComponentsByPhoto(int photoId) cons
             rec.id = query.value(0).toInt();
             rec.boxId = query.value(1).toInt();
             rec.photoId = query.value(2).toInt();
-            rec.type = query.value(3).toString();
-            rec.label = query.value(4).toString();
+            rec.type = normalizeSpanishType(query.value(3).toString());
+            rec.label = normalizeComponentLabel(query.value(4).toString());
+            rec.value = query.value(5).toString().trimmed();
             rec.boundingBox = QRect(
-                query.value(5).toInt(),
                 query.value(6).toInt(),
                 query.value(7).toInt(),
-                query.value(8).toInt()
+                query.value(8).toInt(),
+                query.value(9).toInt()
             );
-            rec.pinA = query.value(9).toString();
-            rec.pinB = query.value(10).toString();
-            rec.confidence = query.value(11).toDouble();
+            rec.pinA = query.value(10).toString();
+            rec.pinB = query.value(11).toString();
+            if (rec.value.isEmpty()) {
+                rec.value = defaultValueForType(rec.type, rec.pinA);
+            }
             list.append(rec);
         }
     }
@@ -328,7 +507,7 @@ QVector<ComponentRecord> DatabaseManager::getComponentsByBox(int boxId) const
     QSqlDatabase db = QSqlDatabase::database(m_connectionName);
     QSqlQuery query(db);
     query.prepare(R"(
-        SELECT id, box_id, photo_id, type, label, bbox_x, bbox_y, bbox_w, bbox_h, pin_a, pin_b, confidence
+        SELECT id, box_id, photo_id, type, label, value, bbox_x, bbox_y, bbox_w, bbox_h, pin_a, pin_b
         FROM components WHERE box_id = :box_id ORDER BY id ASC
     )");
     query.bindValue(":box_id", boxId);
@@ -339,17 +518,20 @@ QVector<ComponentRecord> DatabaseManager::getComponentsByBox(int boxId) const
             rec.id = query.value(0).toInt();
             rec.boxId = query.value(1).toInt();
             rec.photoId = query.value(2).toInt();
-            rec.type = query.value(3).toString();
-            rec.label = query.value(4).toString();
+            rec.type = normalizeSpanishType(query.value(3).toString());
+            rec.label = normalizeComponentLabel(query.value(4).toString());
+            rec.value = query.value(5).toString().trimmed();
             rec.boundingBox = QRect(
-                query.value(5).toInt(),
                 query.value(6).toInt(),
                 query.value(7).toInt(),
-                query.value(8).toInt()
+                query.value(8).toInt(),
+                query.value(9).toInt()
             );
-            rec.pinA = query.value(9).toString();
-            rec.pinB = query.value(10).toString();
-            rec.confidence = query.value(11).toDouble();
+            rec.pinA = query.value(10).toString();
+            rec.pinB = query.value(11).toString();
+            if (rec.value.isEmpty()) {
+                rec.value = defaultValueForType(rec.type, rec.pinA);
+            }
             list.append(rec);
         }
     }
@@ -370,7 +552,11 @@ bool DatabaseManager::clearComponentsForPhoto(int photoId)
     QSqlQuery connQuery(db);
     connQuery.prepare("DELETE FROM connections WHERE photo_id = :photo_id");
     connQuery.bindValue(":photo_id", photoId);
-    return connQuery.exec();
+    if (!connQuery.exec()) {
+        m_lastError = connQuery.lastError().text();
+        return false;
+    }
+    return true;
 }
 
 int DatabaseManager::addConnection(const ConnectionRecord& conn)
@@ -427,9 +613,9 @@ QVector<ComponentRecord> DatabaseManager::queryComponents(const ComponentQueryFi
     QSqlQuery query(db);
 
     QString sql = R"(
-        SELECT id, box_id, photo_id, type, label, bbox_x, bbox_y, bbox_w, bbox_h, pin_a, pin_b, confidence
+        SELECT id, box_id, photo_id, type, label, value, bbox_x, bbox_y, bbox_w, bbox_h, pin_a, pin_b
         FROM components
-        WHERE confidence >= :min_conf
+        WHERE 1 = 1
     )";
 
     if (filter.boxId > 0) {
@@ -438,21 +624,14 @@ QVector<ComponentRecord> DatabaseManager::queryComponents(const ComponentQueryFi
     if (filter.photoId > 0) {
         sql += " AND photo_id = :photo_id";
     }
-    if (!filter.typeSubstring.trimmed().isEmpty()) {
-        sql += " AND (LOWER(type) LIKE :type_filter OR LOWER(label) LIKE :type_filter)";
-    }
     sql += " ORDER BY id ASC";
 
     query.prepare(sql);
-    query.bindValue(":min_conf", filter.minConfidence);
     if (filter.boxId > 0) {
         query.bindValue(":box_id", filter.boxId);
     }
     if (filter.photoId > 0) {
         query.bindValue(":photo_id", filter.photoId);
-    }
-    if (!filter.typeSubstring.trimmed().isEmpty()) {
-        query.bindValue(":type_filter", "%" + filter.typeSubstring.trimmed().toLower() + "%");
     }
 
     if (!query.exec()) {
@@ -460,6 +639,7 @@ QVector<ComponentRecord> DatabaseManager::queryComponents(const ComponentQueryFi
         return results;
     }
 
+    const QString typeFilter = filter.typeSubstring.trimmed();
     const QString nodeQuery = filter.nodeOrPinFilter.trimmed();
     const QString targetNodeKey = nodeQuery.isEmpty()
                                       ? QString()
@@ -470,28 +650,54 @@ QVector<ComponentRecord> DatabaseManager::queryComponents(const ComponentQueryFi
         rec.id = query.value(0).toInt();
         rec.boxId = query.value(1).toInt();
         rec.photoId = query.value(2).toInt();
-        rec.type = query.value(3).toString();
-        rec.label = query.value(4).toString();
+        rec.type = normalizeSpanishType(query.value(3).toString());
+        rec.label = normalizeComponentLabel(query.value(4).toString());
+        rec.value = query.value(5).toString().trimmed();
         rec.boundingBox = QRect(
-            query.value(5).toInt(),
             query.value(6).toInt(),
             query.value(7).toInt(),
-            query.value(8).toInt()
+            query.value(8).toInt(),
+            query.value(9).toInt()
         );
-        rec.pinA = query.value(9).toString();
-        rec.pinB = query.value(10).toString();
-        rec.confidence = query.value(11).toDouble();
+        rec.pinA = query.value(10).toString();
+        rec.pinB = query.value(11).toString();
+        if (rec.value.isEmpty()) {
+            rec.value = defaultValueForType(rec.type, rec.pinA);
+        }
+
+        if (!typeFilter.isEmpty()) {
+            if (!rec.type.contains(typeFilter, Qt::CaseInsensitive) &&
+                !rec.label.contains(typeFilter, Qt::CaseInsensitive)) {
+                continue;
+            }
+        }
 
         if (!nodeQuery.isEmpty()) {
-            const QString keyA = ProtoboardAnalyzer::electricalNodeKey(rec.pinA);
-            const QString keyB = ProtoboardAnalyzer::electricalNodeKey(rec.pinB);
-            const bool pinMatch = rec.pinA.contains(nodeQuery, Qt::CaseInsensitive) ||
-                                  rec.pinB.contains(nodeQuery, Qt::CaseInsensitive);
-            const bool nodeMatch = (keyA.compare(targetNodeKey, Qt::CaseInsensitive) == 0) ||
-                                   (keyB.compare(targetNodeKey, Qt::CaseInsensitive) == 0) ||
-                                   keyA.contains(nodeQuery, Qt::CaseInsensitive) ||
-                                   keyB.contains(nodeQuery, Qt::CaseInsensitive);
-            if (!pinMatch && !nodeMatch) {
+            bool matched = false;
+            const QStringList allPins = ProtoboardAnalyzer::expandPinSpec(rec.pinA)
+                                        + ProtoboardAnalyzer::expandPinSpec(rec.pinB);
+            for (const QString& p : allPins) {
+                const QString pKey = ProtoboardAnalyzer::electricalNodeKey(p);
+                if (p.compare(nodeQuery, Qt::CaseInsensitive) == 0 ||
+                    pKey.compare(targetNodeKey, Qt::CaseInsensitive) == 0) {
+                    matched = true;
+                    break;
+                }
+                if (targetNodeKey.startsWith("COL_")) {
+                    const QString colNum = targetNodeKey.mid(4);
+                    if (pKey == ("TOP_COL_" + colNum) || pKey == ("BOT_COL_" + colNum)) {
+                        matched = true;
+                        break;
+                    }
+                } else if (p.contains(nodeQuery, Qt::CaseInsensitive) ||
+                           pKey.contains(nodeQuery, Qt::CaseInsensitive) ||
+                           rec.label.contains(nodeQuery, Qt::CaseInsensitive) ||
+                           rec.value.contains(nodeQuery, Qt::CaseInsensitive)) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
                 continue;
             }
         }
@@ -518,14 +724,9 @@ QVector<NodeTopologyRecord> DatabaseManager::getNodeTopologyByPhoto(int photoId)
 QMap<QString, int> DatabaseManager::getComponentSummaryByBox(int boxId) const
 {
     QMap<QString, int> summary;
-    QSqlDatabase db = QSqlDatabase::database(m_connectionName);
-    QSqlQuery query(db);
-    query.prepare("SELECT type, COUNT(*) FROM components WHERE box_id = :box_id GROUP BY type ORDER BY COUNT(*) DESC");
-    query.bindValue(":box_id", boxId);
-    if (query.exec()) {
-        while (query.next()) {
-            summary.insert(query.value(0).toString(), query.value(1).toInt());
-        }
+    const QVector<ComponentRecord> comps = getComponentsByBox(boxId);
+    for (const auto& c : comps) {
+        summary[c.type] += 1;
     }
     return summary;
 }
@@ -556,26 +757,19 @@ bool DatabaseManager::exportPhotoReportToJson(int photoId, const QString& filePa
     photoObj["id"] = photo.id;
     photoObj["imagePath"] = photo.imagePath;
     photoObj["capturedAt"] = photo.capturedAt;
-    photoObj["notes"] = photo.notes;
     root["photo"] = photoObj;
 
     QJsonArray compsArray;
     for (const auto& c : comps) {
         QJsonObject cObj;
         cObj["id"] = c.id;
-        cObj["label"] = c.label;
+        cObj["component"] = c.label;
         cObj["type"] = c.type;
+        cObj["value"] = c.value;
         cObj["pinA"] = c.pinA;
         cObj["pinB"] = c.pinB;
         cObj["nodeA"] = ProtoboardAnalyzer::electricalNodeKey(c.pinA);
         cObj["nodeB"] = ProtoboardAnalyzer::electricalNodeKey(c.pinB);
-        cObj["confidence"] = c.confidence;
-        QJsonObject bboxObj;
-        bboxObj["x"] = c.boundingBox.x();
-        bboxObj["y"] = c.boundingBox.y();
-        bboxObj["width"] = c.boundingBox.width();
-        bboxObj["height"] = c.boundingBox.height();
-        cObj["boundingBox"] = bboxObj;
         compsArray.append(cObj);
     }
     root["components"] = compsArray;
@@ -590,18 +784,6 @@ bool DatabaseManager::exportPhotoReportToJson(int photoId, const QString& filePa
         nObj["hasShortCircuitWarning"] = n.hasShortCircuitWarning;
         nObj["occupiedPins"] = QJsonArray::fromStringList(n.occupiedPins);
         nObj["connectedComponents"] = QJsonArray::fromStringList(n.connectedLabels);
-
-        QJsonArray termsArray;
-        for (const auto& t : n.terminals) {
-            QJsonObject tObj;
-            tObj["componentId"] = t.componentId;
-            tObj["componentLabel"] = t.componentLabel;
-            tObj["componentType"] = t.componentType;
-            tObj["pinName"] = t.pinName;
-            tObj["terminalSide"] = t.terminalSide;
-            termsArray.append(tObj);
-        }
-        nObj["terminals"] = termsArray;
         nodesArray.append(nObj);
     }
     root["nodeTopology"] = nodesArray;
@@ -612,8 +794,7 @@ bool DatabaseManager::exportPhotoReportToJson(int photoId, const QString& filePa
         connObj["id"] = conn.id;
         connObj["fromComponentId"] = conn.fromComponentId;
         connObj["toComponentId"] = conn.toComponentId;
-        connObj["nodeName"] = conn.nodeName;
-        connObj["isValid"] = conn.isValid;
+        connObj["connection"] = conn.nodeName;
         connsArray.append(connObj);
     }
     root["connections"] = connsArray;
@@ -640,7 +821,6 @@ bool DatabaseManager::exportPhotoReportToCsv(int photoId, const QString& filePat
     const BoxRecord box = getBoxById(photo.boxId);
     const QVector<ComponentRecord> comps = getComponentsByPhoto(photoId);
     const QVector<ConnectionRecord> conns = getConnectionsByPhoto(photoId);
-    const QVector<NodeTopologyRecord> nodes = ProtoboardAnalyzer::buildNodeTopology(comps);
 
     QFile file(filePath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
@@ -654,48 +834,24 @@ bool DatabaseManager::exportPhotoReportToCsv(int photoId, const QString& filePat
     };
 
     QTextStream out(&file);
-    out << "# REPORTE DE PROTOBOARD Y TOPOLOGIA DE NODOS\n";
+    out << "# REPORTE DE COMPONENTES Y CONEXIONES EN PROTOBOARD\n";
     out << "Caja," << escapeCsv(box.name) << ",Foto ID," << photo.id
         << ",Imagen," << escapeCsv(photo.imagePath)
         << ",Fecha," << escapeCsv(photo.capturedAt) << "\n\n";
 
-    out << "[1. COMPONENTES DETECTADOS]\n";
-    out << "ID,Etiqueta,Tipo,Pin_A,Nodo_Electrico_A,Pin_B,Nodo_Electrico_B,Confianza_Pct,BBox_X,BBox_Y,BBox_W,BBox_H\n";
+    out << "[1. COMPONENTES]\n";
+    out << "Componente,Tipo,Valor,Conexiones_Pines\n";
     for (const auto& c : comps) {
-        out << c.id << ","
-            << escapeCsv(c.label) << ","
+        out << escapeCsv(c.label) << ","
             << escapeCsv(c.type) << ","
-            << escapeCsv(c.pinA) << ","
-            << escapeCsv(ProtoboardAnalyzer::electricalNodeKey(c.pinA)) << ","
-            << escapeCsv(c.pinB) << ","
-            << escapeCsv(ProtoboardAnalyzer::electricalNodeKey(c.pinB)) << ","
-            << QString::number(c.confidence * 100.0, 'f', 1) << ","
-            << c.boundingBox.x() << ","
-            << c.boundingBox.y() << ","
-            << c.boundingBox.width() << ","
-            << c.boundingBox.height() << "\n";
+            << escapeCsv(c.value) << ","
+            << escapeCsv(QString("%1 <-> %2").arg(c.pinA, c.pinB)) << "\n";
     }
 
-    out << "\n[2. TOPOLOGIA DE NODOS ELECTRICOS]\n";
-    out << "Clave_Nodo,Descripcion_Pista,Grado_Terminales,Tipo_Nodo,Pines_Ocupados,Componentes_Conectados,Alerta_Corto\n";
-    for (const auto& n : nodes) {
-        out << escapeCsv(n.nodeKey) << ","
-            << escapeCsv(n.displayName) << ","
-            << n.degree << ","
-            << escapeCsv(n.isPowerBus ? "BUS_ALIMENTACION" : (n.degree >= 2 ? "NODO_INTERCONEXION" : "TERMINAL_LIBRE")) << ","
-            << escapeCsv(n.occupiedPins.join(" | ")) << ","
-            << escapeCsv(n.connectedLabels.join(" <-> ")) << ","
-            << (n.hasShortCircuitWarning ? "ALERTA_CORTOCIRCUITO" : "OK") << "\n";
-    }
-
-    out << "\n[3. CONEXIONES ENTRE COMPONENTES]\n";
-    out << "ID,Comp_Origen,Comp_Destino,Detalle_Conexion,Valida\n";
+    out << "\n[2. CONEXIONES]\n";
+    out << "Detalle_Conexion\n";
     for (const auto& conn : conns) {
-        out << conn.id << ","
-            << conn.fromComponentId << ","
-            << conn.toComponentId << ","
-            << escapeCsv(conn.nodeName) << ","
-            << (conn.isValid ? "SI" : "NO") << "\n";
+        out << escapeCsv(conn.nodeName) << "\n";
     }
 
     return true;
@@ -726,6 +882,7 @@ bool DatabaseManager::exportPhotoNetlistToSpice(int photoId, const QString& file
         s.replace(')', '_');
         s.replace('+', "POS");
         s.replace('-', "NEG");
+        s.replace('.', '_');
         return s;
     };
 
@@ -741,10 +898,24 @@ bool DatabaseManager::exportPhotoNetlistToSpice(int photoId, const QString& file
         if (refDes.isEmpty()) {
             refDes = QString("X%1").arg(i + 1);
         }
-        QString netA = sanitizeToken(ProtoboardAnalyzer::electricalNodeKey(c.pinA));
-        QString netB = sanitizeToken(ProtoboardAnalyzer::electricalNodeKey(c.pinB));
-        out << sanitizeToken(refDes) << " " << netA << " " << netB
-            << " ; " << c.type << " [" << c.pinA << " -> " << c.pinB << "]\n";
+
+        const QStringList pinsA = ProtoboardAnalyzer::expandPinSpec(c.pinA);
+        const QStringList pinsB = ProtoboardAnalyzer::expandPinSpec(c.pinB);
+
+        if (pinsA.size() > 1 || pinsB.size() > 1) {
+            QStringList netTokens;
+            for (const QString& p : (pinsA + pinsB)) {
+                netTokens.append(sanitizeToken(ProtoboardAnalyzer::electricalNodeKey(p)));
+            }
+            QString subcktRef = refDes.startsWith('X', Qt::CaseInsensitive) ? refDes : ("X" + refDes);
+            out << sanitizeToken(subcktRef) << " " << netTokens.join(" ")
+                << " " << sanitizeToken(c.value) << " ; " << c.type << " [" << c.pinA << " / " << c.pinB << "]\n";
+        } else {
+            const QString netA = sanitizeToken(ProtoboardAnalyzer::electricalNodeKey(c.pinA));
+            const QString netB = sanitizeToken(ProtoboardAnalyzer::electricalNodeKey(c.pinB));
+            out << sanitizeToken(refDes) << " " << netA << " " << netB
+                << " " << sanitizeToken(c.value) << " ; " << c.type << " [" << c.pinA << " -> " << c.pinB << "]\n";
+        }
     }
 
     out << "\n* Resumen de Nodos Electricos:\n";

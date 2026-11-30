@@ -4,86 +4,78 @@
 #include <QImage>
 #include <QStringList>
 #include <opencv2/core.hpp>
+#include <opencv2/dnn.hpp>
 
 namespace pdi {
 
 /**
- * @brief Pipeline de visión por computador con OpenCV y soporte para datasets/modelos
- *        de Roboflow (formato YOLOv8 data.yaml + labels/*.txt y ONNX cv::dnn).
+ * @brief Pipeline de visión por computador e IA con OpenCV DNN (YOLOv8 ONNX),
+ *        soporte de datasets en formato Roboflow YOLOv8 y calibración geométrica.
  */
 class ProtoboardAnalyzer {
 public:
     ProtoboardAnalyzer();
 
     /**
-     * @brief Inicializa o verifica la carpeta local del dataset de Roboflow
-     *        (dataset/roboflow_breadboard), lee data.yaml y asegura muestras listas para usar.
-     * @return Ruta absoluta del directorio del dataset de Roboflow.
+     * @brief Inicializa o verifica la carpeta local del dataset (dataset/roboflow_breadboard),
+     *        lee data.yaml y carga automáticamente el modelo ONNX si está disponible.
      */
     QString ensureRoboflowDatasetReady();
 
     /**
-     * @brief Devuelve las muestras (imagen + etiqueta YOLO .txt) disponibles en el dataset local.
+     * @brief Intenta cargar el modelo YOLOv8 exportado a ONNX para inferencia con cv::dnn.
      */
-    QVector<RoboflowSampleItem> getRoboflowSamples() const;
+    bool loadOnnxModel(const QString& customOnnxPath = QString());
+    bool isOnnxModelLoaded() const { return m_onnxLoaded; }
+    QString onnxModelPath() const { return m_onnxModelPath; }
 
     /**
-     * @brief Devuelve la lista de clases cargadas desde data.yaml de Roboflow.
+     * @brief Configuración del modo de detección y umbrales de confianza/NMS.
      */
+    void setDetectionMode(DetectionMode mode) { m_detectionMode = mode; }
+    DetectionMode detectionMode() const { return m_detectionMode; }
+
+    void setConfidenceThreshold(double threshold);
+    double confidenceThreshold() const { return m_confidenceThreshold; }
+
+    /**
+     * @brief Devuelve las muestras (priorizando circuitos curados de validación) disponibles localmente.
+     */
+    QVector<RoboflowSampleItem> getRoboflowSamples(int maxPerSplit = 25) const;
+
     QStringList getRoboflowClassNames() const { return m_classNames; }
-
-    /**
-     * @brief Devuelve la ruta del directorio raíz del dataset de Roboflow activo.
-     */
     QString datasetDirectory() const { return m_datasetDir; }
 
-    /**
-     * @brief Carga una imagen desde disco en formato cv::Mat y detecta si posee etiqueta YOLO asociada.
-     */
     bool loadImage(const QString& filePath);
-
-    /**
-     * @brief Genera una imagen sintética de prueba de una protoboard con componentes.
-     */
     void generateDemoBoard();
 
     /**
-     * @brief Ejecuta el análisis de la protoboard priorizando anotaciones/modelo de Roboflow
-     *        (o pipeline morfológico de OpenCV si es una foto externa sin anotación).
-     * @param boxId ID de la caja actual a la que se asociarán los resultados.
-     * @param photoId ID del registro de foto actual.
+     * @brief Ejecuta el análisis de componentes, mapeo de pines y topología eléctrica.
      */
     AnalysisResult analyzeBoard(int boxId, int photoId);
 
     /**
-     * @brief Ejecuta y genera las vistas demostrativas de Calibración Geométrica (Homografía)
-     *        y Detección de Grilla / Pines de la protoboard.
+     * @brief Dibuja sobre la imagen cargada una lista de componentes (ej. historial SQLite)
+     *        y opcionalmente resalta un componente seleccionado en la tabla.
+     */
+    QImage renderComponentsOverlay(const QVector<ComponentRecord>& components,
+                                   const QString& bannerText = QString(),
+                                   int highlightIndex = -1);
+
+    /**
+     * @brief Ejecuta y genera las 4 etapas de Calibración Geométrica (Homografía) y Grilla.
      */
     GridCalibrationResult runGridCalibration(bool simulatePerspective = true);
 
-    /**
-     * @brief Mapea una coordenada (x, y) en píxeles al nodo correspondiente de la grilla calibrada.
-     */
     static QString mapPointToGridPin(int x, int y, int imgW, int imgH);
-
-    /**
-     * @brief Extrae la columna e identificador de bloque eléctrico de un pin (ej. "C11" -> "TOP_COL_11").
-     */
+    static QStringList expandPinSpec(const QString& pinSpec);
     static QString electricalNodeKey(const QString& pin);
-
-    /**
-     * @brief Devuelve una descripción legible para una clave de nodo eléctrico (ej. "TOP_COL_11" -> "Pista Sup. Col 11 [A11..E11]").
-     */
     static QString describeElectricalNode(const QString& nodeKey);
-
-    /**
-     * @brief Construye la topología de nodos eléctricos a partir de la lista de componentes detectados,
-     *        agrupando terminales por pista/bus, calculando el grado de cada nodo y verificando cortocircuitos.
-     */
     static QVector<NodeTopologyRecord> buildNodeTopology(const QVector<ComponentRecord>& components);
 
     QImage getAnnotatedQImage() const;
     QImage getOriginalQImage() const;
+    bool saveAnnotatedImage(const QString& filePath) const;
     bool hasImage() const;
 
     static QImage cvMatToQImage(const cv::Mat& mat);
@@ -92,15 +84,32 @@ private:
     void parseDataYaml(const QString& yamlPath);
     void generateDefaultRoboflowSamples(const QString& baseDir);
     QString findMatchingYoloLabelFile(const QString& imagePath) const;
+
+    bool analyzeWithOnnxModel(int boxId, int photoId, AnalysisResult& outResult);
     bool analyzeWithRoboflowYoloLabels(const QString& labelFile, int boxId, int photoId, AnalysisResult& outResult);
+    bool analyzeWithClassicalVision(int boxId, int photoId, AnalysisResult& outResult);
+
+    void assignComponentPins(ComponentRecord& comp, int imgW, int imgH) const;
+    void drawAnnotationsOnMat(cv::Mat& canvas,
+                              const QVector<ComponentRecord>& components,
+                              const QString& bannerText,
+                              int highlightIndex = -1) const;
     void buildConnectionsFromPins(int photoId, AnalysisResult& result) const;
+    static bool detectBreadboardQuad(const cv::Mat& bgr, std::vector<cv::Point2f>& outQuad);
     static cv::Mat createBaseBreadboardCanvas();
 
     cv::Mat m_originalMat;
     cv::Mat m_annotatedMat;
     QString m_currentImagePath;
     QString m_datasetDir;
+    QString m_onnxModelPath;
     QStringList m_classNames;
+
+    cv::dnn::Net m_onnxNet;
+    bool m_onnxLoaded = false;
+    DetectionMode m_detectionMode = DetectionMode::Auto;
+    double m_confidenceThreshold = 0.35;
+    double m_nmsThreshold = 0.45;
 };
 
 } // namespace pdi

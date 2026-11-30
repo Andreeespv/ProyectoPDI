@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """
-Script auxiliar para descargar un dataset de componentes en protoboard desde Roboflow Universe
-en formato YOLOv8 compatible directamente con ProtoboardAnalyzer (C++ / OpenCV).
+Script opcional para descargar o actualizar un dataset externo desde Roboflow Universe
+en formato YOLOv8 compatible con ProtoboardAnalyzer y scripts/train_model.py.
+
+Nota: El proyecto ya incluye el generador autónomo `scripts/generate_dataset.py` y el
+modelo entrenado `dataset/roboflow_breadboard/best.onnx`, por lo que este script solo es
+necesario si deseas importar un dataset privado adicional desde Roboflow.
 
 Uso:
     pip install roboflow
@@ -13,11 +17,12 @@ import os
 import sys
 from pathlib import Path
 
-def main():
+
+def main() -> None:
     api_key = os.environ.get("ROBOFLOW_API_KEY", "").strip()
     if not api_key:
-        print("Error: Define la variable de entorno ROBOFLOW_API_KEY con tu clave privada de Roboflow.")
-        print("Ejemplo: set ROBOFLOW_API_KEY=xxxxxx  (Windows) o export ROBOFLOW_API_KEY=xxxxxx (Linux)")
+        print("Error: Define la variable de entorno ROBOFLOW_API_KEY con tu clave de Roboflow.")
+        print("Alternativa sin clave API: ejecuta `python scripts/generate_dataset.py` para generar el dataset local.")
         sys.exit(1)
 
     workspace = os.environ.get("ROBOFLOW_WORKSPACE", "android-yolo")
@@ -39,6 +44,7 @@ def main():
     version = project.version(version_num)
     version.download("yolov8", location=str(target_dir), overwrite=True)
     print("Dataset descargado exitosamente en:", target_dir)
+
 
 if __name__ == "__main__":
     main()
