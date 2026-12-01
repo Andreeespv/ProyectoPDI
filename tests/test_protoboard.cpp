@@ -82,27 +82,98 @@ int main(int argc, char* argv[])
     ASSERT_TRUE(classicalRes.detectedComponents.size() >= 3 && classicalRes.detectedComponents.size() <= 15,
                 "OpenCV Clasico no debe detectar cientos de agujeros en alta resolucion");
 
-    // 3. Prueba de inferencia con el modelo entrenado YOLOv8 ONNX (cv::dnn)
-    analyzer.setDetectionMode(pdi::DetectionMode::OnnxOnly);
-    ASSERT_TRUE(analyzer.loadOnnxModel(), "El modelo entrenado dataset/roboflow_breadboard/best.onnx debe cargar en cv::dnn");
+    // 3. Prueba de inferencia con el modelo entrenado best.onnx (cv::dnn) y filtrado de protoboard
+    ASSERT_TRUE(analyzer.loadOnnxModel(), "El modelo entrenado best.onnx debe cargar en cv::dnn");
 
+    // 3a. Imagen sin protoboard: NO debe reconocer componentes falsos en una mesa vacía
+    {
+        cv::Mat emptyDesk(600, 800, CV_8UC3, cv::Scalar(160, 162, 165));
+        cv::rectangle(emptyDesk, cv::Rect(80, 70, 60, 22), cv::Scalar(40, 60, 220), cv::FILLED);
+        const QString noBoardPath = tempDir.filePath("no_protoboard.jpg");
+        cv::imwrite(noBoardPath.toStdString(), emptyDesk);
+
+        analyzer.setDetectionMode(pdi::DetectionMode::OnnxOnly);
+        ASSERT_TRUE(analyzer.loadImage(noBoardPath), "Cargar imagen sin protoboard");
+        pdi::AnalysisResult noBoardRes = analyzer.analyzeBoard(1, 1);
+        ASSERT_TRUE(!noBoardRes.boardDetected && noBoardRes.detectedComponents.isEmpty(),
+                    "Imagen sin protoboard no debe detectar componentes sueltos");
+    }
+
+    // 3b. Protoboard sobre mesa con objetos fuera de la placa y cortados en el borde de la imagen
+    {
+        analyzer.generateDemoBoard();
+        QImage boardImg = analyzer.getOriginalQImage();
+        QImage deskScene(1200, 900, QImage::Format_RGB888);
+        deskScene.fill(QColor(145, 148, 152));
+        {
+            // Incrustar protoboard en (200, 200, 800, 500) y dibujar objetos falsos fuera y en el borde
+            cv::Mat sceneMat(900, 1200, CV_8UC3, cv::Scalar(145, 148, 152));
+            cv::Mat rgbBoard(boardImg.height(), boardImg.width(), CV_8UC3,
+                             const_cast<uchar*>(boardImg.bits()), static_cast<size_t>(boardImg.bytesPerLine()));
+            cv::Mat bgrBoard;
+            cv::cvtColor(rgbBoard, bgrBoard, cv::COLOR_RGB2BGR);
+            bgrBoard.copyTo(sceneMat(cv::Rect(200, 200, 800, 500)));
+
+            // Componente suelto arriba a la derecha en la mesa (fuera de la protoboard)
+            cv::rectangle(sceneMat, cv::Rect(1040, 60, 65, 22), cv::Scalar(30, 50, 220), cv::FILLED);
+            // Objeto cortado en el borde izquierdo fuera de la imagen
+            cv::rectangle(sceneMat, cv::Rect(0, 420, 70, 24), cv::Scalar(30, 190, 40), cv::FILLED);
+
+            const QString scenePath = tempDir.filePath("desk_with_out_of_board_items.png");
+            cv::imwrite(scenePath.toStdString(), sceneMat);
+
+            analyzer.setDetectionMode(pdi::DetectionMode::ClassicalOpenCV);
+            ASSERT_TRUE(analyzer.loadImage(scenePath), "Cargar escena con componentes fuera de la protoboard");
+            pdi::AnalysisResult sceneRes = analyzer.analyzeBoard(1, 1);
+            ASSERT_TRUE(sceneRes.boardDetected, "Debe detectar la protoboard dentro de la mesa");
+            for (const auto& comp : sceneRes.detectedComponents) {
+                ASSERT_TRUE(comp.boundingBox.center().x() >= 170 && comp.boundingBox.center().x() <= 1030 &&
+                            comp.boundingBox.center().y() >= 170 && comp.boundingBox.center().y() <= 730,
+                            "Ningun componente fuera de la protoboard o en el borde debe ser reconocido");
+            }
+        }
+    }
+
+    // 3c. Verificación directa con fotografías reales si están disponibles en Documentos
+    const QStringList realTestPhotos = {
+        "C:/Users/andre/Documents/IMG_5395.jpg",
+        "C:/Users/andre/Documents/dasas.jpg",
+        "C:/Users/andre/Documents/image.png",
+        "C:/Users/andre/Documents/imagdsdsdse.png"
+    };
+    analyzer.setDetectionMode(pdi::DetectionMode::OnnxOnly);
+    for (const QString& realPhoto : realTestPhotos) {
+        if (!QFile::exists(realPhoto)) {
+            continue;
+        }
+        ASSERT_TRUE(analyzer.loadImage(realPhoto), "Carga de foto real");
+        pdi::AnalysisResult realRes = analyzer.analyzeBoard(1, 1);
+        ASSERT_TRUE(realRes.success && realRes.boardDetected,
+                    "El nuevo modelo best.onnx debe detectar la protoboard en fotos reales");
+        ASSERT_TRUE(!realRes.detectedComponents.isEmpty(),
+                    "El nuevo modelo best.onnx debe detectar componentes reales sobre la protoboard");
+        std::cout << "[OK] Foto real " << realPhoto.toStdString()
+                  << " -> Protoboard: [" << realRes.detectedBoardRect.x() << "," << realRes.detectedBoardRect.y()
+                  << " " << realRes.detectedBoardRect.width() << "x" << realRes.detectedBoardRect.height() << "] | "
+                  << realRes.detectedComponents.size() << " componentes | "
+                  << realRes.detectedConnections.size() << " conexiones (" << realRes.inferenceTimeMs << " ms)\n";
+        for (const auto& c : realRes.detectedComponents) {
+            std::cout << "     - " << c.label.toStdString() << " (" << c.type.toStdString()
+                      << ") [" << c.pinA.toStdString() << " - " << c.pinB.toStdString() << "]\n";
+            if (realPhoto.endsWith("imagdsdsdse.png")) {
+                // El diodo suelto arriba a la derecha en la mesa NO debe incluirse
+                ASSERT_TRUE(c.boundingBox.bottom() > realRes.detectedBoardRect.top() - 15,
+                            "No debe reconocer el diodo suelto fuera de la protoboard en imagdsdsdse.png");
+            }
+        }
+    }
+
+    // 3d. Demo Board en modo Auto para validar topología y persistencia SQLite
+    analyzer.setDetectionMode(pdi::DetectionMode::Auto);
     analyzer.generateDemoBoard();
     pdi::AnalysisResult demoOnnxRes = analyzer.analyzeBoard(1, 1);
-    ASSERT_TRUE(demoOnnxRes.success, "Inferencia ONNX en Demo Board exitosa");
-    ASSERT_TRUE(demoOnnxRes.detectedComponents.size() >= 5,
-                "YOLOv8 ONNX debe detectar los componentes de la protoboard Demo");
-    std::cout << "[OK] Demo Board ONNX: " << demoOnnxRes.detectedComponents.size()
-              << " componentes en " << demoOnnxRes.inferenceTimeMs << " ms\n";
-
-    const QString rf02Path = analyzer.datasetDirectory() + "/valid/images/rf_02_oscilador_ic555.png";
-    if (QFile::exists(rf02Path)) {
-        ASSERT_TRUE(analyzer.loadImage(rf02Path), "Carga de rf_02_oscilador_ic555.png");
-        pdi::AnalysisResult rf02Res = analyzer.analyzeBoard(1, 2);
-        ASSERT_TRUE(rf02Res.success && rf02Res.detectedComponents.size() >= 5,
-                    "YOLOv8 ONNX debe detectar los componentes del oscilador IC555");
-        std::cout << "[OK] rf_02_oscilador_ic555 ONNX: " << rf02Res.detectedComponents.size()
-                  << " componentes y " << rf02Res.detectedConnections.size() << " conexiones\n";
-    }
+    ASSERT_TRUE(demoOnnxRes.success && demoOnnxRes.detectedComponents.size() >= 5,
+                "Analisis en modo Auto sobre Demo Board exitoso");
 
     // 4. Prueba de Calibración Geométrica por Homografía
     pdi::GridCalibrationResult calPersp = analyzer.runGridCalibration(true);

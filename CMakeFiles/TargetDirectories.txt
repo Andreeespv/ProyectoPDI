@@ -1,5 +1,12 @@
+/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardCore.dir
 /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardAnalyzer.dir
+/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardTests.dir
+/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/test.dir
 /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/edit_cache.dir
 /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/rebuild_cache.dir
+/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir
+/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardCore_autogen.dir
 /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir
 /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardAnalyzer_autogen.dir
+/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir
+/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardTests_autogen.dir

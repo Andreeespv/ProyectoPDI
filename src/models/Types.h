@@ -119,6 +119,8 @@ struct RoboflowSampleItem {
  */
 struct AnalysisResult {
     bool success = false;
+    bool boardDetected = false;
+    QRect detectedBoardRect;
     QString detectionSource; // Ej: "YOLOv8 ONNX (cv::dnn)", "Roboflow YOLOv8 Dataset", "OpenCV Morfológico"
     QString summaryMessage;
     double inferenceTimeMs = 0.0;

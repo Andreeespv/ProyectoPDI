@@ -194,6 +194,7 @@
   /usr/include/linux/limits.h \
   /usr/include/locale.h \
   /usr/include/opencv4/opencv2/core.hpp \
+  /usr/include/opencv4/opencv2/core/async.hpp \
   /usr/include/opencv4/opencv2/core/base.hpp \
   /usr/include/opencv4/opencv2/core/bufferpool.hpp \
   /usr/include/opencv4/opencv2/core/check.hpp \
@@ -218,6 +219,13 @@
   /usr/include/opencv4/opencv2/core/utility.hpp \
   /usr/include/opencv4/opencv2/core/version.hpp \
   /usr/include/opencv4/opencv2/core/vsx_utils.hpp \
+  /usr/include/opencv4/opencv2/dnn.hpp \
+  /usr/include/opencv4/opencv2/dnn/dict.hpp \
+  /usr/include/opencv4/opencv2/dnn/dnn.hpp \
+  /usr/include/opencv4/opencv2/dnn/dnn.inl.hpp \
+  /usr/include/opencv4/opencv2/dnn/layer.hpp \
+  /usr/include/opencv4/opencv2/dnn/utils/inference_engine.hpp \
+  /usr/include/opencv4/opencv2/dnn/version.hpp \
   /usr/include/opencv4/opencv2/opencv_modules.hpp \
   /usr/include/pthread.h \
   /usr/include/sched.h \

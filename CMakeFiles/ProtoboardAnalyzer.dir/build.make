@@ -97,38 +97,10 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/main.cpp.s: cmake_force
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/ProtoboardAnalyzer.dir/src/main.cpp.s"
 	/usr/bin/g++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /C/Users/andre/Documents/Proyectos/PDI/src/main.cpp -o CMakeFiles/ProtoboardAnalyzer.dir/src/main.cpp.s
 
-CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: CMakeFiles/ProtoboardAnalyzer.dir/flags.make
-CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: src/database/DatabaseManager.cpp
-CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o: CMakeFiles/ProtoboardAnalyzer.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=$(CMAKE_PROGRESS_3) "Building CXX object CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o"
-	/usr/bin/g++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o -MF CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o.d -o CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.cpp
-
-CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.i: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.i"
-	/usr/bin/g++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.cpp > CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.i
-
-CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.s: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.s"
-	/usr/bin/g++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.cpp -o CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.s
-
-CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o: CMakeFiles/ProtoboardAnalyzer.dir/flags.make
-CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o: src/vision/ProtoboardAnalyzer.cpp
-CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o: CMakeFiles/ProtoboardAnalyzer.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Building CXX object CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o"
-	/usr/bin/g++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o -MF CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o.d -o CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/src/vision/ProtoboardAnalyzer.cpp
-
-CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.i: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Preprocessing CXX source to CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.i"
-	/usr/bin/g++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -E /C/Users/andre/Documents/Proyectos/PDI/src/vision/ProtoboardAnalyzer.cpp > CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.i
-
-CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.s: cmake_force
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green "Compiling CXX source to assembly CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.s"
-	/usr/bin/g++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -S /C/Users/andre/Documents/Proyectos/PDI/src/vision/ProtoboardAnalyzer.cpp -o CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.s
-
 CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o: CMakeFiles/ProtoboardAnalyzer.dir/flags.make
 CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o: src/ui/GridCalibrationDialog.cpp
 CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o: CMakeFiles/ProtoboardAnalyzer.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Building CXX object CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=$(CMAKE_PROGRESS_3) "Building CXX object CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o"
 	/usr/bin/g++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o -MF CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o.d -o CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/src/ui/GridCalibrationDialog.cpp
 
 CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.i: cmake_force
@@ -142,7 +114,7 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.s: cmake_forc
 CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o: CMakeFiles/ProtoboardAnalyzer.dir/flags.make
 CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o: src/ui/MainWindow.cpp
 CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o: CMakeFiles/ProtoboardAnalyzer.dir/compiler_depend.ts
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=$(CMAKE_PROGRESS_6) "Building CXX object CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=$(CMAKE_PROGRESS_4) "Building CXX object CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o"
 	/usr/bin/g++ $(CXX_DEFINES) $(CXX_INCLUDES) $(CXX_FLAGS) -MD -MT CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o -MF CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o.d -o CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o -c /C/Users/andre/Documents/Proyectos/PDI/src/ui/MainWindow.cpp
 
 CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.i: cmake_force
@@ -157,8 +129,6 @@ CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.s: cmake_force
 ProtoboardAnalyzer_OBJECTS = \
 "CMakeFiles/ProtoboardAnalyzer.dir/ProtoboardAnalyzer_autogen/mocs_compilation.cpp.o" \
 "CMakeFiles/ProtoboardAnalyzer.dir/src/main.cpp.o" \
-"CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o" \
-"CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o" \
 "CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o" \
 "CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o"
 
@@ -167,11 +137,10 @@ ProtoboardAnalyzer_EXTERNAL_OBJECTS =
 
 ProtoboardAnalyzer: CMakeFiles/ProtoboardAnalyzer.dir/ProtoboardAnalyzer_autogen/mocs_compilation.cpp.o
 ProtoboardAnalyzer: CMakeFiles/ProtoboardAnalyzer.dir/src/main.cpp.o
-ProtoboardAnalyzer: CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o
-ProtoboardAnalyzer: CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o
 ProtoboardAnalyzer: CMakeFiles/ProtoboardAnalyzer.dir/src/ui/GridCalibrationDialog.cpp.o
 ProtoboardAnalyzer: CMakeFiles/ProtoboardAnalyzer.dir/src/ui/MainWindow.cpp.o
 ProtoboardAnalyzer: CMakeFiles/ProtoboardAnalyzer.dir/build.make
+ProtoboardAnalyzer: libProtoboardCore.a
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libQt6Widgets.so.6.4.2
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libQt6Sql.so.6.4.2
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_stitching.so.4.6.0
@@ -202,39 +171,39 @@ ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_saliency.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_shape.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_stereo.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_structured_light.so.4.6.0
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_phase_unwrapping.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_superres.so.4.6.0
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_optflow.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_surface_matching.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_tracking.so.4.6.0
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_videostab.so.4.6.0
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_viz.so.4.6.0
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_wechat_qrcode.so.4.6.0
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_xobjdetect.so.4.6.0
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_xphoto.so.4.6.0
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libQt6Gui.so.6.4.2
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libGLX.so
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libOpenGL.so
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libQt6Core.so.6.4.2
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_highgui.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_datasets.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_plot.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_text.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_ml.so.4.6.0
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_phase_unwrapping.so.4.6.0
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_optflow.so.4.6.0
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_videostab.so.4.6.0
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_videoio.so.4.6.0
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_viz.so.4.6.0
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_wechat_qrcode.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_ximgproc.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_video.so.4.6.0
-ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_videoio.so.4.6.0
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_xobjdetect.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_imgcodecs.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_objdetect.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_calib3d.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_dnn.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_features2d.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_flann.so.4.6.0
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_xphoto.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_photo.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_imgproc.so.4.6.0
 ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libopencv_core.so.4.6.0
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libQt6Gui.so.6.4.2
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libQt6Core.so.6.4.2
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libGLX.so
+ProtoboardAnalyzer: /usr/lib/x86_64-linux-gnu/libOpenGL.so
 ProtoboardAnalyzer: CMakeFiles/ProtoboardAnalyzer.dir/link.txt
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=$(CMAKE_PROGRESS_7) "Linking CXX executable ProtoboardAnalyzer"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=$(CMAKE_PROGRESS_5) "Linking CXX executable ProtoboardAnalyzer"
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/ProtoboardAnalyzer.dir/link.txt --verbose=$(VERBOSE)
 
 # Rule to build all files generated by this target.
