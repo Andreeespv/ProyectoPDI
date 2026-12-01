@@ -147,6 +147,15 @@ QString estimateComponentValue(const QString& rawClassName, int indexInType, con
     if (espType == "Cable Puente") {
         return "0 Ω (Continuidad)";
     }
+    if (espType == "Potenciómetro") {
+        return "10 kΩ (Lineal)";
+    }
+    if (espType == "Pulsador") {
+        return "Táctil 4 pines (NO)";
+    }
+    if (espType == "Zumbador") {
+        return "5 V (Piezoeléctrico)";
+    }
     return "Estándar";
 }
 
@@ -187,7 +196,10 @@ void ProtoboardAnalyzer::setConfidenceThreshold(double threshold)
 
 QString ProtoboardAnalyzer::ensureRoboflowDatasetReady()
 {
-    const QStringList candidates = {
+    QStringList candidates = {
+#ifdef PDI_SOURCE_DIR
+        QStringLiteral(PDI_SOURCE_DIR) + "/dataset/roboflow_breadboard",
+#endif
         QDir::currentPath() + "/dataset/roboflow_breadboard",
         QDir::currentPath() + "/../dataset/roboflow_breadboard",
         QDir::currentPath() + "/../../dataset/roboflow_breadboard",
@@ -281,34 +293,61 @@ bool ProtoboardAnalyzer::loadOnnxModel(const QString& customOnnxPath)
     if (!customOnnxPath.trimmed().isEmpty()) {
         candidates << customOnnxPath.trimmed();
     }
+#ifdef PDI_SOURCE_DIR
+    candidates << (QStringLiteral(PDI_SOURCE_DIR) + "/models/best.onnx");
+#endif
     candidates << (QDir::currentPath() + "/models/best.onnx")
                << (QDir::currentPath() + "/../models/best.onnx")
                << (QDir::currentPath() + "/../../models/best.onnx")
                << (QCoreApplication::applicationDirPath() + "/models/best.onnx")
                << (QCoreApplication::applicationDirPath() + "/../models/best.onnx")
+               << (QCoreApplication::applicationDirPath() + "/../../models/best.onnx")
                << (QCoreApplication::applicationDirPath() + "/best.onnx")
                << (QDir::currentPath() + "/best.onnx")
                << (QDir::currentPath() + "/../best.onnx")
                << (QDir::currentPath() + "/../../best.onnx");
+#ifdef PDI_SOURCE_DIR
+    candidates << (QStringLiteral(PDI_SOURCE_DIR) + "/best.onnx");
+#endif
     if (!m_datasetDir.isEmpty()) {
         candidates << (m_datasetDir + "/best.onnx");
     }
     candidates << (QDir::currentPath() + "/dataset/roboflow_breadboard/best.onnx")
                << (QDir::currentPath() + "/Resultados/best.onnx")
                << (QCoreApplication::applicationDirPath() + "/dataset/roboflow_breadboard/best.onnx");
+#ifdef PDI_SOURCE_DIR
+    candidates << (QStringLiteral(PDI_SOURCE_DIR) + "/dataset/roboflow_breadboard/best.onnx")
+               << (QStringLiteral(PDI_SOURCE_DIR) + "/Resultados/best.onnx");
+#endif
 
     const QStringList scriptCandidates = {
+#ifdef PDI_SOURCE_DIR
+        QStringLiteral(PDI_SOURCE_DIR) + "/scripts/infer_onnx.py",
+#endif
         QDir::currentPath() + "/scripts/infer_onnx.py",
         QDir::currentPath() + "/../scripts/infer_onnx.py",
         QDir::currentPath() + "/../../scripts/infer_onnx.py",
         QCoreApplication::applicationDirPath() + "/scripts/infer_onnx.py",
-        QCoreApplication::applicationDirPath() + "/../scripts/infer_onnx.py"
+        QCoreApplication::applicationDirPath() + "/../scripts/infer_onnx.py",
+        QCoreApplication::applicationDirPath() + "/../../scripts/infer_onnx.py"
     };
     bool hasOrtScript = false;
     for (const QString& sc : scriptCandidates) {
         if (QFileInfo::exists(sc)) {
             hasOrtScript = true;
             break;
+        }
+    }
+    bool ortRuntimeAvailable = false;
+    if (hasOrtScript) {
+        QProcess checkProc;
+        const QStringList checkArgs = {"-c", "import onnxruntime"};
+        checkProc.start("python3", checkArgs);
+        if (!checkProc.waitForStarted(2000)) {
+            checkProc.start("python", checkArgs);
+        }
+        if (checkProc.waitForFinished(5000) && checkProc.exitCode() == 0) {
+            ortRuntimeAvailable = true;
         }
     }
 
@@ -341,7 +380,7 @@ bool ProtoboardAnalyzer::loadOnnxModel(const QString& customOnnxPath)
             }
         } catch (const cv::Exception&) {
             // En OpenCV 4.6.0 (WSL/Ubuntu 24.04) readNetFromONNX puede fallar; usar fallback ONNX Runtime
-            if (hasOrtScript) {
+            if (hasOrtScript && ortRuntimeAvailable) {
                 m_onnxNet = cv::dnn::Net();
                 m_onnxModelPath = fi.absoluteFilePath();
                 if (!embeddedNames.isEmpty()) {
@@ -644,23 +683,31 @@ bool ProtoboardAnalyzer::detectProtoboardByHoleGrid(cv::Rect& outBoardRect,
     cv::Mat blackhat, binHoles;
     cv::Mat bhKernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(11, 11));
     cv::morphologyEx(gray, blackhat, cv::MORPH_BLACKHAT, bhKernel);
-    cv::threshold(blackhat, binHoles, 26, 255, cv::THRESH_BINARY);
-
-    std::vector<std::vector<cv::Point>> holeContours;
-    cv::findContours(binHoles, holeContours, cv::RETR_LIST, cv::CHAIN_APPROX_SIMPLE);
 
     cv::Mat holeMask = cv::Mat::zeros(workH, workW, CV_8UC1);
     std::vector<cv::Point> validCentroids;
-    validCentroids.reserve(holeContours.size());
 
-    for (const auto& hc : holeContours) {
-        double area = cv::contourArea(hc);
-        cv::Rect r = cv::boundingRect(hc);
-        double aspect = static_cast<double>(r.width) / std::max(1, r.height);
-        if (area >= 4.0 && area <= 150.0 && aspect >= 0.42 && aspect <= 2.35) {
-            cv::Point center(r.x + r.width / 2, r.y + r.height / 2);
-            validCentroids.push_back(center);
-            cv::circle(holeMask, center, 6, cv::Scalar(255), cv::FILLED);
+    for (int bhThresh : {26, 14}) {
+        cv::threshold(blackhat, binHoles, bhThresh, 255, cv::THRESH_BINARY);
+        std::vector<std::vector<cv::Point>> holeContours;
+        cv::findContours(binHoles, holeContours, cv::RETR_LIST, cv::CHAIN_APPROX_SIMPLE);
+
+        holeMask.setTo(cv::Scalar(0));
+        validCentroids.clear();
+        validCentroids.reserve(holeContours.size());
+
+        for (const auto& hc : holeContours) {
+            double area = cv::contourArea(hc);
+            cv::Rect r = cv::boundingRect(hc);
+            double aspect = static_cast<double>(r.width) / std::max(1, r.height);
+            if (area >= 4.0 && area <= 150.0 && aspect >= 0.42 && aspect <= 2.35) {
+                cv::Point center(r.x + r.width / 2, r.y + r.height / 2);
+                validCentroids.push_back(center);
+                cv::circle(holeMask, center, 6, cv::Scalar(255), cv::FILLED);
+            }
+        }
+        if (validCentroids.size() >= 25) {
+            break;
         }
     }
 
@@ -749,8 +796,13 @@ bool ProtoboardAnalyzer::isComponentInsideProtoboard(const cv::Rect& compBox,
     );
 
     const QString lowerCls = className.toLower();
-    const bool isJumper = (lowerCls.contains("jumper") || lowerCls.contains("cable") || lowerCls.contains("puente"));
-    const bool isTall3D = (lowerCls.contains("capacitor") || lowerCls.contains("condensador") || lowerCls.contains("led"));
+    const bool isJumper = (lowerCls.contains("jumper") || lowerCls.contains("cable") ||
+                           lowerCls.contains("puente") || lowerCls.contains("line_area") ||
+                           lowerCls.contains("line area"));
+    const bool isTall3D = (lowerCls.contains("capacitor") || lowerCls.contains("condensador") ||
+                           lowerCls.contains("led") || lowerCls.contains("potentiometer") ||
+                           lowerCls.contains("potenciometro") || lowerCls.contains("potenciómetro") ||
+                           lowerCls.contains("buzzer") || lowerCls.contains("zumbador"));
 
     // 1. Descartar objetos cortados por el borde exterior de la imagen (ej. cables de fuente externos)
     const int edgeMargin = std::max(3, std::min(origW, origH) / 180);
@@ -1373,11 +1425,15 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
     // Fallback automático con Python + ONNX Runtime cuando OpenCV 4.6.0 falla en Linux/WSL
     if (!dnnSuccess) {
         const QStringList scriptCandidates = {
+#ifdef PDI_SOURCE_DIR
+            QStringLiteral(PDI_SOURCE_DIR) + "/scripts/infer_onnx.py",
+#endif
             QDir::currentPath() + "/scripts/infer_onnx.py",
             QDir::currentPath() + "/../scripts/infer_onnx.py",
             QDir::currentPath() + "/../../scripts/infer_onnx.py",
             QCoreApplication::applicationDirPath() + "/scripts/infer_onnx.py",
-            QCoreApplication::applicationDirPath() + "/../scripts/infer_onnx.py"
+            QCoreApplication::applicationDirPath() + "/../scripts/infer_onnx.py",
+            QCoreApplication::applicationDirPath() + "/../../scripts/infer_onnx.py"
         };
         QString scriptPath;
         for (const QString& cand : scriptCandidates) {
@@ -2119,7 +2175,7 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
         ranSuccessfully = analyzeWithOnnxModel(boxId, photoId, result);
         if (!ranSuccessfully) {
             result.success = false;
-            result.summaryMessage = "No se encontró el modelo entrenado dataset/roboflow_breadboard/best.onnx.";
+            result.summaryMessage = "No se encontró el modelo entrenado models/best.onnx o falló el motor ONNX.";
             return result;
         }
     } else if (m_detectionMode == DetectionMode::DatasetLabels) {
@@ -2132,15 +2188,17 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
     } else if (m_detectionMode == DetectionMode::ClassicalOpenCV) {
         ranSuccessfully = analyzeWithClassicalVision(boxId, photoId, result);
     } else {
-        // Modo Auto: 1° Modelo entrenado YOLOv8 ONNX (cv::dnn) -> 2° Etiquetas .txt -> 3° OpenCV Morfológico
-        if (analyzeWithOnnxModel(boxId, photoId, result) && !result.detectedComponents.isEmpty()) {
+        // Modo Auto: 1° Modelo entrenado YOLOv8 ONNX -> 2° Etiquetas .txt -> 3° OpenCV Morfológico
+        const bool isSyntheticDemo = (m_currentImagePath == "DEMO_SYNTHETIC_BOARD");
+        const bool onnxRanOk = !isSyntheticDemo && analyzeWithOnnxModel(boxId, photoId, result);
+        if (onnxRanOk && !result.detectedComponents.isEmpty()) {
             ranSuccessfully = true;
         } else if (!yoloLabelPath.isEmpty() && analyzeWithRoboflowYoloLabels(yoloLabelPath, boxId, photoId, result)) {
             ranSuccessfully = true;
-        } else if (m_onnxLoaded && m_currentImagePath != "DEMO_SYNTHETIC_BOARD") {
+        } else if (onnxRanOk) {
             ranSuccessfully = true;
-            result.detectionSource = "YOLOv8 ONNX (cv::dnn)";
         } else {
+            result = AnalysisResult{};
             ranSuccessfully = analyzeWithClassicalVision(boxId, photoId, result);
         }
     }

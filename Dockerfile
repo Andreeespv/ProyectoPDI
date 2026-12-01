@@ -18,10 +18,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     openssh-client \
     locales \
     ca-certificates \
-    # Python 3 para scripts de dataset y entrenamiento YOLOv8
+    # Python 3 para scripts de dataset, entrenamiento e inferencia ONNX Runtime
     python3 \
     python3-pip \
     python3-venv \
+    python3-numpy \
+    python3-pil \
+    python3-opencv \
     # Qt 6 paquetes de desarrollo y plugins SQL/GUI
     qt6-base-dev \
     qt6-base-dev-tools \
@@ -50,6 +53,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsqlite3-dev \
     && ln -sf /usr/bin/qmake6 /usr/bin/qmake \
     && locale-gen en_US.UTF-8 \
+    && python3 -m pip install --no-cache-dir --break-system-packages onnxruntime \
     && rm -rf /var/lib/apt/lists/*
 
 ENV LANG=en_US.UTF-8

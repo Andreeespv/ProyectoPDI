@@ -134,12 +134,16 @@ int main(int argc, char* argv[])
         }
     }
 
-    // 3c. Verificación directa con fotografías reales si están disponibles en Documentos
+    // 3c. Verificación directa con fotografías reales si están disponibles en Documentos (Windows o Docker)
     const QStringList realTestPhotos = {
         "C:/Users/andre/Documents/IMG_5395.jpg",
         "C:/Users/andre/Documents/dasas.jpg",
         "C:/Users/andre/Documents/image.png",
-        "C:/Users/andre/Documents/imagdsdsdse.png"
+        "C:/Users/andre/Documents/imagdsdsdse.png",
+        "/C/Users/andre/Documents/IMG_5395.jpg",
+        "/C/Users/andre/Documents/dasas.jpg",
+        "/C/Users/andre/Documents/image.png",
+        "/C/Users/andre/Documents/imagdsdsdse.png"
     };
     analyzer.setDetectionMode(pdi::DetectionMode::OnnxOnly);
     for (const QString& realPhoto : realTestPhotos) {

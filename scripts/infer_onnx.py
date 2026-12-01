@@ -16,7 +16,10 @@ import numpy as np
 def load_image_rgb(image_path: str):
     try:
         import cv2
-        bgr = cv2.imread(image_path)
+        raw = np.fromfile(image_path, dtype=np.uint8)
+        bgr = cv2.imdecode(raw, cv2.IMREAD_COLOR) if raw.size > 0 else None
+        if bgr is None:
+            bgr = cv2.imread(image_path)
         if bgr is None:
             raise RuntimeError(f"No se pudo leer la imagen: {image_path}")
         return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)

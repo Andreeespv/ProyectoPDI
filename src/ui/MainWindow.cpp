@@ -359,9 +359,12 @@ void MainWindow::applyDesktopTheme()
         "<span style='color:#d97706;'>■ Resistencia</span> &nbsp;&nbsp; "
         "<span style='color:#c62828;'>■ LED</span> &nbsp;&nbsp; "
         "<span style='color:#8e24aa;'>■ Condensador</span> &nbsp;&nbsp; "
-        "<span style='color:#1565c0;'>■ Circuito Integrado</span> &nbsp;&nbsp; "
-        "<span style='color:#2e7d32;'>■ Cable Puente</span> &nbsp;&nbsp; "
-        "<span style='color:#00838f;'>■ Diodo</span>"
+        "<span style='color:#00838f;'>■ Diodo</span> &nbsp;&nbsp; "
+        "<span style='color:#328cd2;'>■ Potenciómetro</span> &nbsp;&nbsp; "
+        "<span style='color:#dcb028;'>■ Pulsador</span> &nbsp;&nbsp; "
+        "<span style='color:#d25096;'>■ Zumbador</span> &nbsp;&nbsp; "
+        "<span style='color:#1565c0;'>■ IC</span> &nbsp;&nbsp; "
+        "<span style='color:#2e7d32;'>■ Puente</span>"
     );
 }
 
@@ -554,9 +557,12 @@ void MainWindow::refreshTypeFilterCombo()
     ui->comboTypeFilter->addItem("Resistencia", "Resistencia");
     ui->comboTypeFilter->addItem("LED", "LED");
     ui->comboTypeFilter->addItem("Condensador", "Condensador");
+    ui->comboTypeFilter->addItem("Diodo", "Diodo");
+    ui->comboTypeFilter->addItem("Potenciómetro", "Potenciómetro");
+    ui->comboTypeFilter->addItem("Pulsador", "Pulsador");
+    ui->comboTypeFilter->addItem("Zumbador", "Zumbador");
     ui->comboTypeFilter->addItem("Circuito Integrado", "Circuito Integrado");
     ui->comboTypeFilter->addItem("Cable Puente", "Cable Puente");
-    ui->comboTypeFilter->addItem("Diodo", "Diodo");
     ui->comboTypeFilter->blockSignals(false);
 }
 

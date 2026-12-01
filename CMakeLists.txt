@@ -35,6 +35,10 @@ target_include_directories(ProtoboardCore PUBLIC
     ${OpenCV_INCLUDE_DIRS}
 )
 
+target_compile_definitions(ProtoboardCore PUBLIC
+    PDI_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
 target_link_libraries(ProtoboardCore PUBLIC
     Qt6::Core
     Qt6::Gui
