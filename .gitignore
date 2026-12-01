@@ -25,3 +25,8 @@ CMakeLists.txt.user*
 Thumbs.db
 *~
 *.swp
+
+#Training Files
+dataset/
+validacion/
+models/

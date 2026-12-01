@@ -92,7 +92,9 @@ private:
     void parseDataYaml(const QString& yamlPath);
     void generateDefaultRoboflowSamples(const QString& baseDir);
     QString findMatchingYoloLabelFile(const QString& imagePath) const;
+    QString findOnnxModelPath() const;
     bool analyzeWithRoboflowYoloLabels(const QString& labelFile, int boxId, int photoId, AnalysisResult& outResult);
+    bool analyzeWithOnnxModel(const QString& modelPath, int boxId, int photoId, AnalysisResult& outResult);
     void buildConnectionsFromPins(int photoId, AnalysisResult& result) const;
     static cv::Mat createBaseBreadboardCanvas();
 

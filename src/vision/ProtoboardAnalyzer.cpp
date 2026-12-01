@@ -9,10 +9,12 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMap>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QTextStream>
 #include <algorithm>
 #include <cmath>
+#include <opencv2/dnn.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
@@ -560,11 +562,38 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
         }
 
         int classId = parts[0].toInt();
-        double cx = parts[1].toDouble() * W;
-        double cy = parts[2].toDouble() * H;
-        double bw = parts[3].toDouble() * W;
-        double bh = parts[4].toDouble() * H;
-        double conf = (parts.size() >= 6) ? parts[5].toDouble() : 0.92;
+        double cx = 0.0;
+        double cy = 0.0;
+        double bw = 0.0;
+        double bh = 0.0;
+        double conf = 0.92;
+
+        if (parts.size() == 5 || parts.size() == 6) {
+            cx = parts[1].toDouble() * W;
+            cy = parts[2].toDouble() * H;
+            bw = parts[3].toDouble() * W;
+            bh = parts[4].toDouble() * H;
+            if (parts.size() == 6) {
+                conf = parts[5].toDouble();
+            }
+        } else if (parts.size() > 6 && (parts.size() % 2 == 1)) {
+            // Polígono de segmentación YOLO: class x1 y1 x2 y2 ... -> convertir a bounding box
+            double minX = 1.0, minY = 1.0, maxX = 0.0, maxY = 0.0;
+            for (int p = 1; p + 1 < parts.size(); p += 2) {
+                const double px = parts[p].toDouble();
+                const double py = parts[p + 1].toDouble();
+                minX = std::min(minX, px);
+                minY = std::min(minY, py);
+                maxX = std::max(maxX, px);
+                maxY = std::max(maxY, py);
+            }
+            cx = ((minX + maxX) * 0.5) * W;
+            cy = ((minY + maxY) * 0.5) * H;
+            bw = (maxX - minX) * W;
+            bh = (maxY - minY) * H;
+        } else {
+            continue;
+        }
 
         int x = std::clamp(static_cast<int>(std::round(cx - bw * 0.5)), 0, W - 1);
         int y = std::clamp(static_cast<int>(std::round(cy - bh * 0.5)), 0, H - 1);
@@ -574,6 +603,14 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
         QString className = (classId >= 0 && classId < m_classNames.size())
                                 ? m_classNames[classId]
                                 : QString("Class-%1").arg(classId);
+
+        if (className.compare("Breadboard", Qt::CaseInsensitive) == 0 ||
+            className.compare("Component Leg", Qt::CaseInsensitive) == 0) {
+            continue; // Ignorar la placa completa o patas sueltas como componente independiente
+        }
+        if (className.compare("Line_area", Qt::CaseInsensitive) == 0) {
+            className = "Jumper";
+        }
 
         ComponentRecord comp;
         comp.boxId = boxId;
@@ -631,6 +668,290 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
                 cv::Point(14, 22), cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(180, 230, 255), 1, cv::LINE_AA);
 
     outResult.detectionSource = "Roboflow YOLOv8 Dataset";
+    m_lastPinsToReview = pinsToReview;
+    return !outResult.detectedComponents.isEmpty();
+}
+
+QString ProtoboardAnalyzer::findOnnxModelPath() const
+{
+    const QStringList candidates = {
+        QDir::currentPath() + "/models/best.onnx",
+        QDir::currentPath() + "/../models/best.onnx",
+        QDir::currentPath() + "/../../models/best.onnx",
+        QCoreApplication::applicationDirPath() + "/models/best.onnx",
+        QCoreApplication::applicationDirPath() + "/../../models/best.onnx",
+        QDir::currentPath() + "/best.onnx"
+    };
+
+    for (const QString& cand : candidates) {
+        if (QFileInfo::exists(cand)) {
+            return QFileInfo(cand).absoluteFilePath();
+        }
+    }
+    return QString();
+}
+
+bool ProtoboardAnalyzer::analyzeWithOnnxModel(const QString& modelPath, int boxId, int photoId,
+                                              AnalysisResult& outResult)
+{
+    if (modelPath.isEmpty() || m_originalMat.empty()) {
+        return false;
+    }
+
+    const int W = m_originalMat.cols;
+    const int H = m_originalMat.rows;
+    constexpr int kInputSize = 640;
+    constexpr float kConfThreshold = 0.25f;
+    constexpr float kNmsThreshold = 0.45f;
+
+    struct RawOnnxDet {
+        QString className;
+        float conf = 0.0f;
+        cv::Rect box;
+    };
+    std::vector<RawOnnxDet> finalDetections;
+    bool usedPythonOrt = false;
+
+    // 1) Intentar inferencia directa con OpenCV DNN (funciona en OpenCV >= 4.7)
+    cv::Mat output;
+    float scale = 1.0f;
+    int padX = 0;
+    int padY = 0;
+
+    try {
+        cv::dnn::Net net = cv::dnn::readNetFromONNX(modelPath.toStdString());
+        net.setPreferableBackend(cv::dnn::DNN_BACKEND_OPENCV);
+        net.setPreferableTarget(cv::dnn::DNN_TARGET_CPU);
+
+        scale = std::min(static_cast<float>(kInputSize) / W, static_cast<float>(kInputSize) / H);
+        const int newW = static_cast<int>(std::round(W * scale));
+        const int newH = static_cast<int>(std::round(H * scale));
+        padX = (kInputSize - newW) / 2;
+        padY = (kInputSize - newH) / 2;
+
+        cv::Mat resized;
+        cv::resize(m_originalMat, resized, cv::Size(newW, newH), 0, 0, cv::INTER_LINEAR);
+
+        cv::Mat letterbox(kInputSize, kInputSize, CV_8UC3, cv::Scalar(114, 114, 114));
+        resized.copyTo(letterbox(cv::Rect(padX, padY, newW, newH)));
+
+        cv::Mat blob;
+        cv::dnn::blobFromImage(letterbox, blob, 1.0 / 255.0, cv::Size(kInputSize, kInputSize),
+                               cv::Scalar(), true, false, CV_32F);
+        net.setInput(blob);
+        output = net.forward();
+    } catch (const cv::Exception&) {
+        // OpenCV 4.6.0 tiene un bug conocido con DFL/Softmax de YOLOv8; se usa fallback ONNX Runtime
+        output.release();
+    }
+
+    if (!output.empty() && output.dims == 3 && output.size[1] >= 5) {
+        const int rows = output.size[1];
+        const int cols = output.size[2];
+        const int numClasses = rows - 4;
+
+        QStringList activeClasses = m_classNames;
+        if (numClasses == 7) {
+            activeClasses = {"Breadboard", "Capacitor", "Diode", "IC", "LED", "Jumper", "Resistor"};
+        } else if (numClasses == 8) {
+            activeClasses = {"Breadboard", "Capacitor", "Component Leg", "Diode", "IC", "Jumper", "LED", "Resistor"};
+        }
+
+        cv::Mat mat2d(rows, cols, CV_32F, output.ptr<float>());
+        cv::Mat detections = mat2d.t();
+
+        std::vector<int> classIds;
+        std::vector<float> confidences;
+        std::vector<cv::Rect> boxes;
+
+        for (int i = 0; i < detections.rows; ++i) {
+            const float* rowPtr = detections.ptr<float>(i);
+            cv::Mat scores(1, numClasses, CV_32FC1, const_cast<float*>(rowPtr + 4));
+
+            cv::Point classIdPoint;
+            double maxScore = 0.0;
+            cv::minMaxLoc(scores, nullptr, &maxScore, nullptr, &classIdPoint);
+
+            if (maxScore < kConfThreshold) {
+                continue;
+            }
+
+            const float cx = (rowPtr[0] - padX) / scale;
+            const float cy = (rowPtr[1] - padY) / scale;
+            const float bw = rowPtr[2] / scale;
+            const float bh = rowPtr[3] / scale;
+
+            const int x = std::clamp(static_cast<int>(std::round(cx - bw * 0.5f)), 0, W - 1);
+            const int y = std::clamp(static_cast<int>(std::round(cy - bh * 0.5f)), 0, H - 1);
+            const int rectW = std::clamp(static_cast<int>(std::round(bw)), 4, W - x);
+            const int rectH = std::clamp(static_cast<int>(std::round(bh)), 4, H - y);
+
+            boxes.emplace_back(x, y, rectW, rectH);
+            confidences.push_back(static_cast<float>(maxScore));
+            classIds.push_back(classIdPoint.x);
+        }
+
+        std::vector<int> nmsIndices;
+        cv::dnn::NMSBoxes(boxes, confidences, kConfThreshold, kNmsThreshold, nmsIndices);
+        for (int idx : nmsIndices) {
+            const int cid = classIds[idx];
+            const QString cname = (cid >= 0 && cid < activeClasses.size())
+                                      ? activeClasses[cid]
+                                      : QString("Class-%1").arg(cid);
+            finalDetections.push_back({cname, confidences[idx], boxes[idx]});
+        }
+    } else {
+        // 2) Fallback automático mediante Python + ONNX Runtime (scripts/infer_onnx.py)
+        const QStringList scriptCandidates = {
+            QDir::currentPath() + "/scripts/infer_onnx.py",
+            QDir::currentPath() + "/../scripts/infer_onnx.py",
+            QDir::currentPath() + "/../../scripts/infer_onnx.py",
+            QCoreApplication::applicationDirPath() + "/scripts/infer_onnx.py",
+            QCoreApplication::applicationDirPath() + "/../scripts/infer_onnx.py",
+            QCoreApplication::applicationDirPath() + "/../../scripts/infer_onnx.py"
+        };
+        QString scriptPath;
+        for (const QString& cand : scriptCandidates) {
+            if (QFileInfo::exists(cand)) {
+                scriptPath = QFileInfo(cand).absoluteFilePath();
+                break;
+            }
+        }
+        if (scriptPath.isEmpty()) {
+            qWarning("No se encontró scripts/infer_onnx.py para inferencia ONNX Runtime.");
+            return false;
+        }
+
+        QString imgForInfer = m_currentImagePath;
+        if (imgForInfer.isEmpty() || !QFileInfo::exists(imgForInfer)) {
+            imgForInfer = QDir::tempPath() + "/pdi_onnx_input.png";
+            cv::imwrite(imgForInfer.toStdString(), m_originalMat);
+        }
+
+        QProcess proc;
+        const QStringList args = {
+            scriptPath,
+            modelPath,
+            imgForInfer,
+            QString::number(kConfThreshold, 'f', 2),
+            QString::number(kNmsThreshold, 'f', 2)
+        };
+        proc.start("python3", args);
+        if (!proc.waitForStarted(3000)) {
+            proc.start("python", args);
+            if (!proc.waitForStarted(3000)) {
+                qWarning("No se pudo iniciar python3/python para scripts/infer_onnx.py.");
+                return false;
+            }
+        }
+        proc.waitForFinished(30000);
+
+        const QString errOut = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+        if (proc.exitCode() != 0) {
+            qWarning("Error en scripts/infer_onnx.py: %s", qPrintable(errOut));
+            return false;
+        }
+
+        usedPythonOrt = true;
+        const QString stdOut = QString::fromUtf8(proc.readAllStandardOutput());
+        const QStringList lines = stdOut.split('\n', Qt::SkipEmptyParts);
+        for (const QString& rawLine : lines) {
+            const QString line = rawLine.trimmed();
+            if (!line.startsWith("DET ")) {
+                continue;
+            }
+            const QStringList parts = line.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+            if (parts.size() < 7) {
+                continue;
+            }
+            QString cname = parts[1];
+            cname.replace('_', ' ');
+            const float conf = parts[2].toFloat();
+            const int x = std::clamp(parts[3].toInt(), 0, W - 1);
+            const int y = std::clamp(parts[4].toInt(), 0, H - 1);
+            const int rectW = std::clamp(parts[5].toInt(), 4, W - x);
+            const int rectH = std::clamp(parts[6].toInt(), 4, H - y);
+            finalDetections.push_back({cname, conf, cv::Rect(x, y, rectW, rectH)});
+        }
+    }
+
+    if (finalDetections.empty()) {
+        return false;
+    }
+
+    const GridGeometry grid = GridGeometry::forImage(W, H);
+    const FeatureExtractor featureExtractor(grid);
+    const cv::Mat foreground = featureExtractor.foregroundMask(m_originalMat);
+    const PinDetector pinDetector(grid);
+    const PinMapper pinMapper(grid);
+    int pinsToReview = 0;
+
+    int compIndex = 1;
+    for (const auto& det : finalDetections) {
+        QString className = det.className;
+        if (className.compare("Breadboard", Qt::CaseInsensitive) == 0 ||
+            className.compare("Component Leg", Qt::CaseInsensitive) == 0) {
+            continue;
+        }
+        if (className.compare("Line area", Qt::CaseInsensitive) == 0 ||
+            className.compare("Line_area", Qt::CaseInsensitive) == 0) {
+            className = "Jumper";
+        }
+
+        const cv::Rect& cvBox = det.box;
+        const float conf = det.conf;
+
+        ComponentRecord comp;
+        comp.boxId = boxId;
+        comp.photoId = photoId;
+        comp.type = className + (usedPythonOrt ? " [YOLOv8 ORT]" : " [YOLOv8 ONNX]");
+        comp.label = QString("%1%2 (%3)").arg(shortPrefixForClass(className)).arg(compIndex).arg(className);
+        comp.boundingBox = QRect(cvBox.x, cvBox.y, cvBox.width, cvBox.height);
+        comp.confidence = conf;
+
+        const PinDetectionResult pinDetection =
+            pinDetector.detect(m_originalMat, foreground, cvBox, PinDetector::kindFromType(className.toStdString()));
+        const ComponentPinMap pinMap = pinMapper.mapComponent(pinDetection);
+        if (pinMap.pins.size() >= 2) {
+            comp.pinA = QString::fromStdString(pinMap.pinA());
+            comp.pinB = QString::fromStdString(pinMap.pinB());
+        } else {
+            comp.pinA = mapPointToGridPin(cvBox.x, cvBox.y + cvBox.height / 2, W, H);
+            comp.pinB = mapPointToGridPin(cvBox.x + cvBox.width, cvBox.y + cvBox.height / 2, W, H);
+        }
+        if (pinMap.needsReview) {
+            ++pinsToReview;
+        }
+        outResult.detectedComponents.append(comp);
+
+        const cv::Scalar boxColor = colorForClass(className);
+        cv::rectangle(m_annotatedMat, cvBox, boxColor, 2, cv::LINE_AA);
+        drawPinOverlay(m_annotatedMat, pinMap, grid);
+
+        const std::string badgeText = QString("%1 %2% [%3-%4]")
+                                          .arg(comp.label)
+                                          .arg(static_cast<int>(conf * 100))
+                                          .arg(comp.pinA, comp.pinB)
+                                          .toStdString();
+
+        int baseline = 0;
+        const cv::Size textSize = cv::getTextSize(badgeText, cv::FONT_HERSHEY_SIMPLEX, 0.42, 1, &baseline);
+        const int badgeY = std::max(textSize.height + 6, cvBox.y);
+        cv::rectangle(m_annotatedMat,
+                      cv::Rect(cvBox.x, badgeY - textSize.height - 6, textSize.width + 8, textSize.height + 6),
+                      boxColor, cv::FILLED);
+        cv::putText(m_annotatedMat, badgeText, cv::Point(cvBox.x + 4, badgeY - 4),
+                    cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(255, 255, 255), 1, cv::LINE_AA);
+
+        ++compIndex;
+    }
+
+    cv::rectangle(m_annotatedMat, cv::Rect(8, 6, 480, 24), cv::Scalar(20, 45, 30), cv::FILLED);
+    cv::putText(m_annotatedMat,
+                "MODELO YOLOv8 ONNX + MAPEO DE GRILLA CALIBRADA",
+                cv::Point(14, 22), cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(160, 255, 190), 1, cv::LINE_AA);
+
+    outResult.detectionSource = "YOLOv8 ONNX";
     m_lastPinsToReview = pinsToReview;
     return !outResult.detectedComponents.isEmpty();
 }
@@ -704,7 +1025,19 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
         return result;
     }
 
-    // 2. Fallback para imágenes sin etiqueta YOLO asociada: segmentación OE2 (ComponentSegmenter)
+    // 2. Inferencia con modelo YOLOv8 exportado a ONNX (models/best.onnx)
+    QString onnxModelPath = findOnnxModelPath();
+    if (!onnxModelPath.isEmpty() && analyzeWithOnnxModel(onnxModelPath, boxId, photoId, result)) {
+        buildConnectionsFromPins(photoId, result);
+        result.success = true;
+        result.summaryMessage = QString("[YOLOv8 ONNX] %1 componente(s) y %2 conexión(es) eléctrica(s) detectadas.")
+                                    .arg(result.detectedComponents.size())
+                                    .arg(result.detectedConnections.size())
+                                + reviewSuffix();
+        return result;
+    }
+
+    // 3. Fallback para imágenes sin etiqueta YOLO asociada: segmentación OE2 (ComponentSegmenter)
     //    con filtro por contornos y clasificación por características (T2.1.2 / T2.1.3)
     //    + detección y mapeo de pines (T3.1.1 / T3.1.2).
     const GridGeometry grid = GridGeometry::forImage(m_originalMat.cols, m_originalMat.rows);
