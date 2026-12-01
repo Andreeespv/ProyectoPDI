@@ -63,7 +63,9 @@ CMAKE_BINARY_DIR = /C/Users/andre/Documents/Proyectos/PDI
 # Directory level rules for the build root directory
 
 # The main recursive "all" target.
+all: CMakeFiles/ProtoboardCore.dir/all
 all: CMakeFiles/ProtoboardAnalyzer.dir/all
+all: CMakeFiles/ProtoboardTests.dir/all
 .PHONY : all
 
 # The main recursive "preinstall" target.
@@ -71,25 +73,59 @@ preinstall:
 .PHONY : preinstall
 
 # The main recursive "clean" target.
+clean: CMakeFiles/ProtoboardCore.dir/clean
 clean: CMakeFiles/ProtoboardAnalyzer.dir/clean
+clean: CMakeFiles/ProtoboardTests.dir/clean
+clean: CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/clean
+clean: CMakeFiles/ProtoboardCore_autogen.dir/clean
 clean: CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/clean
 clean: CMakeFiles/ProtoboardAnalyzer_autogen.dir/clean
+clean: CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/clean
+clean: CMakeFiles/ProtoboardTests_autogen.dir/clean
 .PHONY : clean
+
+#=============================================================================
+# Target rules for target CMakeFiles/ProtoboardCore.dir
+
+# All Build rule for target.
+CMakeFiles/ProtoboardCore.dir/all: CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/all
+CMakeFiles/ProtoboardCore.dir/all: CMakeFiles/ProtoboardCore_autogen.dir/all
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=7,8,9,10 "Built target ProtoboardCore"
+.PHONY : CMakeFiles/ProtoboardCore.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/ProtoboardCore.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 5
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/ProtoboardCore.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
+.PHONY : CMakeFiles/ProtoboardCore.dir/rule
+
+# Convenience name for target.
+ProtoboardCore: CMakeFiles/ProtoboardCore.dir/rule
+.PHONY : ProtoboardCore
+
+# clean rule for target.
+CMakeFiles/ProtoboardCore.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/clean
+.PHONY : CMakeFiles/ProtoboardCore.dir/clean
 
 #=============================================================================
 # Target rules for target CMakeFiles/ProtoboardAnalyzer.dir
 
 # All Build rule for target.
+CMakeFiles/ProtoboardAnalyzer.dir/all: CMakeFiles/ProtoboardCore.dir/all
 CMakeFiles/ProtoboardAnalyzer.dir/all: CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/all
 CMakeFiles/ProtoboardAnalyzer.dir/all: CMakeFiles/ProtoboardAnalyzer_autogen.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=1,2,3,4,5,6,7 "Built target ProtoboardAnalyzer"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=1,2,3,4,5 "Built target ProtoboardAnalyzer"
 .PHONY : CMakeFiles/ProtoboardAnalyzer.dir/all
 
 # Build rule for subdir invocation for target.
 CMakeFiles/ProtoboardAnalyzer.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 8
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 11
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/ProtoboardAnalyzer.dir/all
 	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
 .PHONY : CMakeFiles/ProtoboardAnalyzer.dir/rule
@@ -104,10 +140,90 @@ CMakeFiles/ProtoboardAnalyzer.dir/clean:
 .PHONY : CMakeFiles/ProtoboardAnalyzer.dir/clean
 
 #=============================================================================
+# Target rules for target CMakeFiles/ProtoboardTests.dir
+
+# All Build rule for target.
+CMakeFiles/ProtoboardTests.dir/all: CMakeFiles/ProtoboardCore.dir/all
+CMakeFiles/ProtoboardTests.dir/all: CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/all
+CMakeFiles/ProtoboardTests.dir/all: CMakeFiles/ProtoboardTests_autogen.dir/all
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=12,13,14 "Built target ProtoboardTests"
+.PHONY : CMakeFiles/ProtoboardTests.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/ProtoboardTests.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 9
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/ProtoboardTests.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
+.PHONY : CMakeFiles/ProtoboardTests.dir/rule
+
+# Convenience name for target.
+ProtoboardTests: CMakeFiles/ProtoboardTests.dir/rule
+.PHONY : ProtoboardTests
+
+# clean rule for target.
+CMakeFiles/ProtoboardTests.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/clean
+.PHONY : CMakeFiles/ProtoboardTests.dir/clean
+
+#=============================================================================
+# Target rules for target CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir
+
+# All Build rule for target.
+CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/all:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num= "Built target ProtoboardCore_autogen_timestamp_deps"
+.PHONY : CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
+.PHONY : CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/rule
+
+# Convenience name for target.
+ProtoboardCore_autogen_timestamp_deps: CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/rule
+.PHONY : ProtoboardCore_autogen_timestamp_deps
+
+# clean rule for target.
+CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/clean
+.PHONY : CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/clean
+
+#=============================================================================
+# Target rules for target CMakeFiles/ProtoboardCore_autogen.dir
+
+# All Build rule for target.
+CMakeFiles/ProtoboardCore_autogen.dir/all: CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/all
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore_autogen.dir/build.make CMakeFiles/ProtoboardCore_autogen.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore_autogen.dir/build.make CMakeFiles/ProtoboardCore_autogen.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=11 "Built target ProtoboardCore_autogen"
+.PHONY : CMakeFiles/ProtoboardCore_autogen.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/ProtoboardCore_autogen.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 1
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/ProtoboardCore_autogen.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
+.PHONY : CMakeFiles/ProtoboardCore_autogen.dir/rule
+
+# Convenience name for target.
+ProtoboardCore_autogen: CMakeFiles/ProtoboardCore_autogen.dir/rule
+.PHONY : ProtoboardCore_autogen
+
+# clean rule for target.
+CMakeFiles/ProtoboardCore_autogen.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore_autogen.dir/build.make CMakeFiles/ProtoboardCore_autogen.dir/clean
+.PHONY : CMakeFiles/ProtoboardCore_autogen.dir/clean
+
+#=============================================================================
 # Target rules for target CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir
 
 # All Build rule for target.
-CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/all:
+CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/all: CMakeFiles/ProtoboardCore.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/build
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num= "Built target ProtoboardAnalyzer_autogen_timestamp_deps"
@@ -115,7 +231,7 @@ CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/all:
 
 # Build rule for subdir invocation for target.
 CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 5
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/all
 	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
 .PHONY : CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/rule
@@ -136,12 +252,12 @@ CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/clean:
 CMakeFiles/ProtoboardAnalyzer_autogen.dir/all: CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/all
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer_autogen.dir/build.make CMakeFiles/ProtoboardAnalyzer_autogen.dir/depend
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer_autogen.dir/build.make CMakeFiles/ProtoboardAnalyzer_autogen.dir/build
-	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=8 "Built target ProtoboardAnalyzer_autogen"
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=6 "Built target ProtoboardAnalyzer_autogen"
 .PHONY : CMakeFiles/ProtoboardAnalyzer_autogen.dir/all
 
 # Build rule for subdir invocation for target.
 CMakeFiles/ProtoboardAnalyzer_autogen.dir/rule: cmake_check_build_system
-	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 1
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 6
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/ProtoboardAnalyzer_autogen.dir/all
 	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
 .PHONY : CMakeFiles/ProtoboardAnalyzer_autogen.dir/rule
@@ -154,6 +270,58 @@ ProtoboardAnalyzer_autogen: CMakeFiles/ProtoboardAnalyzer_autogen.dir/rule
 CMakeFiles/ProtoboardAnalyzer_autogen.dir/clean:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer_autogen.dir/build.make CMakeFiles/ProtoboardAnalyzer_autogen.dir/clean
 .PHONY : CMakeFiles/ProtoboardAnalyzer_autogen.dir/clean
+
+#=============================================================================
+# Target rules for target CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir
+
+# All Build rule for target.
+CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/all: CMakeFiles/ProtoboardCore.dir/all
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num= "Built target ProtoboardTests_autogen_timestamp_deps"
+.PHONY : CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 5
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
+.PHONY : CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/rule
+
+# Convenience name for target.
+ProtoboardTests_autogen_timestamp_deps: CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/rule
+.PHONY : ProtoboardTests_autogen_timestamp_deps
+
+# clean rule for target.
+CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/clean
+.PHONY : CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/clean
+
+#=============================================================================
+# Target rules for target CMakeFiles/ProtoboardTests_autogen.dir
+
+# All Build rule for target.
+CMakeFiles/ProtoboardTests_autogen.dir/all: CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/all
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests_autogen.dir/build.make CMakeFiles/ProtoboardTests_autogen.dir/depend
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests_autogen.dir/build.make CMakeFiles/ProtoboardTests_autogen.dir/build
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --progress-dir=/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles --progress-num=15 "Built target ProtoboardTests_autogen"
+.PHONY : CMakeFiles/ProtoboardTests_autogen.dir/all
+
+# Build rule for subdir invocation for target.
+CMakeFiles/ProtoboardTests_autogen.dir/rule: cmake_check_build_system
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 6
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 CMakeFiles/ProtoboardTests_autogen.dir/all
+	$(CMAKE_COMMAND) -E cmake_progress_start /C/Users/andre/Documents/Proyectos/PDI/CMakeFiles 0
+.PHONY : CMakeFiles/ProtoboardTests_autogen.dir/rule
+
+# Convenience name for target.
+ProtoboardTests_autogen: CMakeFiles/ProtoboardTests_autogen.dir/rule
+.PHONY : ProtoboardTests_autogen
+
+# clean rule for target.
+CMakeFiles/ProtoboardTests_autogen.dir/clean:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests_autogen.dir/build.make CMakeFiles/ProtoboardTests_autogen.dir/clean
+.PHONY : CMakeFiles/ProtoboardTests_autogen.dir/clean
 
 #=============================================================================
 # Special targets to cleanup operation of make.

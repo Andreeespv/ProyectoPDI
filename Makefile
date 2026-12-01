@@ -65,6 +65,16 @@ CMAKE_BINARY_DIR = /C/Users/andre/Documents/Proyectos/PDI
 #=============================================================================
 # Targets provided globally by CMake.
 
+# Special rule for the target test
+test:
+	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --cyan "Running tests..."
+	/usr/bin/ctest --force-new-ctest-process $(ARGS)
+.PHONY : test
+
+# Special rule for the target test
+test/fast: test
+.PHONY : test/fast
+
 # Special rule for the target edit_cache
 edit_cache:
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --cyan "No interactive CMake dialog available..."
@@ -117,6 +127,19 @@ depend:
 .PHONY : depend
 
 #=============================================================================
+# Target rules for targets named ProtoboardCore
+
+# Build rule for target.
+ProtoboardCore: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 ProtoboardCore
+.PHONY : ProtoboardCore
+
+# fast build rule for target.
+ProtoboardCore/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/build
+.PHONY : ProtoboardCore/fast
+
+#=============================================================================
 # Target rules for targets named ProtoboardAnalyzer
 
 # Build rule for target.
@@ -128,6 +151,45 @@ ProtoboardAnalyzer: cmake_check_build_system
 ProtoboardAnalyzer/fast:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/build
 .PHONY : ProtoboardAnalyzer/fast
+
+#=============================================================================
+# Target rules for targets named ProtoboardTests
+
+# Build rule for target.
+ProtoboardTests: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 ProtoboardTests
+.PHONY : ProtoboardTests
+
+# fast build rule for target.
+ProtoboardTests/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/build
+.PHONY : ProtoboardTests/fast
+
+#=============================================================================
+# Target rules for targets named ProtoboardCore_autogen_timestamp_deps
+
+# Build rule for target.
+ProtoboardCore_autogen_timestamp_deps: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 ProtoboardCore_autogen_timestamp_deps
+.PHONY : ProtoboardCore_autogen_timestamp_deps
+
+# fast build rule for target.
+ProtoboardCore_autogen_timestamp_deps/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/build
+.PHONY : ProtoboardCore_autogen_timestamp_deps/fast
+
+#=============================================================================
+# Target rules for targets named ProtoboardCore_autogen
+
+# Build rule for target.
+ProtoboardCore_autogen: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 ProtoboardCore_autogen
+.PHONY : ProtoboardCore_autogen
+
+# fast build rule for target.
+ProtoboardCore_autogen/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore_autogen.dir/build.make CMakeFiles/ProtoboardCore_autogen.dir/build
+.PHONY : ProtoboardCore_autogen/fast
 
 #=============================================================================
 # Target rules for targets named ProtoboardAnalyzer_autogen_timestamp_deps
@@ -155,6 +217,32 @@ ProtoboardAnalyzer_autogen/fast:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer_autogen.dir/build.make CMakeFiles/ProtoboardAnalyzer_autogen.dir/build
 .PHONY : ProtoboardAnalyzer_autogen/fast
 
+#=============================================================================
+# Target rules for targets named ProtoboardTests_autogen_timestamp_deps
+
+# Build rule for target.
+ProtoboardTests_autogen_timestamp_deps: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 ProtoboardTests_autogen_timestamp_deps
+.PHONY : ProtoboardTests_autogen_timestamp_deps
+
+# fast build rule for target.
+ProtoboardTests_autogen_timestamp_deps/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/build.make CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/build
+.PHONY : ProtoboardTests_autogen_timestamp_deps/fast
+
+#=============================================================================
+# Target rules for targets named ProtoboardTests_autogen
+
+# Build rule for target.
+ProtoboardTests_autogen: cmake_check_build_system
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/Makefile2 ProtoboardTests_autogen
+.PHONY : ProtoboardTests_autogen
+
+# fast build rule for target.
+ProtoboardTests_autogen/fast:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests_autogen.dir/build.make CMakeFiles/ProtoboardTests_autogen.dir/build
+.PHONY : ProtoboardTests_autogen/fast
+
 ProtoboardAnalyzer_autogen/mocs_compilation.o: ProtoboardAnalyzer_autogen/mocs_compilation.cpp.o
 .PHONY : ProtoboardAnalyzer_autogen/mocs_compilation.o
 
@@ -179,12 +267,60 @@ ProtoboardAnalyzer_autogen/mocs_compilation.cpp.s:
 	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/ProtoboardAnalyzer_autogen/mocs_compilation.cpp.s
 .PHONY : ProtoboardAnalyzer_autogen/mocs_compilation.cpp.s
 
+ProtoboardCore_autogen/mocs_compilation.o: ProtoboardCore_autogen/mocs_compilation.cpp.o
+.PHONY : ProtoboardCore_autogen/mocs_compilation.o
+
+# target to build an object file
+ProtoboardCore_autogen/mocs_compilation.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/ProtoboardCore_autogen/mocs_compilation.cpp.o
+.PHONY : ProtoboardCore_autogen/mocs_compilation.cpp.o
+
+ProtoboardCore_autogen/mocs_compilation.i: ProtoboardCore_autogen/mocs_compilation.cpp.i
+.PHONY : ProtoboardCore_autogen/mocs_compilation.i
+
+# target to preprocess a source file
+ProtoboardCore_autogen/mocs_compilation.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/ProtoboardCore_autogen/mocs_compilation.cpp.i
+.PHONY : ProtoboardCore_autogen/mocs_compilation.cpp.i
+
+ProtoboardCore_autogen/mocs_compilation.s: ProtoboardCore_autogen/mocs_compilation.cpp.s
+.PHONY : ProtoboardCore_autogen/mocs_compilation.s
+
+# target to generate assembly for a file
+ProtoboardCore_autogen/mocs_compilation.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/ProtoboardCore_autogen/mocs_compilation.cpp.s
+.PHONY : ProtoboardCore_autogen/mocs_compilation.cpp.s
+
+ProtoboardTests_autogen/mocs_compilation.o: ProtoboardTests_autogen/mocs_compilation.cpp.o
+.PHONY : ProtoboardTests_autogen/mocs_compilation.o
+
+# target to build an object file
+ProtoboardTests_autogen/mocs_compilation.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/ProtoboardTests_autogen/mocs_compilation.cpp.o
+.PHONY : ProtoboardTests_autogen/mocs_compilation.cpp.o
+
+ProtoboardTests_autogen/mocs_compilation.i: ProtoboardTests_autogen/mocs_compilation.cpp.i
+.PHONY : ProtoboardTests_autogen/mocs_compilation.i
+
+# target to preprocess a source file
+ProtoboardTests_autogen/mocs_compilation.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/ProtoboardTests_autogen/mocs_compilation.cpp.i
+.PHONY : ProtoboardTests_autogen/mocs_compilation.cpp.i
+
+ProtoboardTests_autogen/mocs_compilation.s: ProtoboardTests_autogen/mocs_compilation.cpp.s
+.PHONY : ProtoboardTests_autogen/mocs_compilation.s
+
+# target to generate assembly for a file
+ProtoboardTests_autogen/mocs_compilation.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/ProtoboardTests_autogen/mocs_compilation.cpp.s
+.PHONY : ProtoboardTests_autogen/mocs_compilation.cpp.s
+
 src/database/DatabaseManager.o: src/database/DatabaseManager.cpp.o
 .PHONY : src/database/DatabaseManager.o
 
 # target to build an object file
 src/database/DatabaseManager.cpp.o:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.o
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/src/database/DatabaseManager.cpp.o
 .PHONY : src/database/DatabaseManager.cpp.o
 
 src/database/DatabaseManager.i: src/database/DatabaseManager.cpp.i
@@ -192,7 +328,7 @@ src/database/DatabaseManager.i: src/database/DatabaseManager.cpp.i
 
 # target to preprocess a source file
 src/database/DatabaseManager.cpp.i:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/src/database/DatabaseManager.cpp.i
 .PHONY : src/database/DatabaseManager.cpp.i
 
 src/database/DatabaseManager.s: src/database/DatabaseManager.cpp.s
@@ -200,7 +336,7 @@ src/database/DatabaseManager.s: src/database/DatabaseManager.cpp.s
 
 # target to generate assembly for a file
 src/database/DatabaseManager.cpp.s:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/src/database/DatabaseManager.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/src/database/DatabaseManager.cpp.s
 .PHONY : src/database/DatabaseManager.cpp.s
 
 src/main.o: src/main.cpp.o
@@ -280,7 +416,7 @@ src/vision/ProtoboardAnalyzer.o: src/vision/ProtoboardAnalyzer.cpp.o
 
 # target to build an object file
 src/vision/ProtoboardAnalyzer.cpp.o:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.o
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/src/vision/ProtoboardAnalyzer.cpp.o
 .PHONY : src/vision/ProtoboardAnalyzer.cpp.o
 
 src/vision/ProtoboardAnalyzer.i: src/vision/ProtoboardAnalyzer.cpp.i
@@ -288,7 +424,7 @@ src/vision/ProtoboardAnalyzer.i: src/vision/ProtoboardAnalyzer.cpp.i
 
 # target to preprocess a source file
 src/vision/ProtoboardAnalyzer.cpp.i:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.i
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/src/vision/ProtoboardAnalyzer.cpp.i
 .PHONY : src/vision/ProtoboardAnalyzer.cpp.i
 
 src/vision/ProtoboardAnalyzer.s: src/vision/ProtoboardAnalyzer.cpp.s
@@ -296,8 +432,32 @@ src/vision/ProtoboardAnalyzer.s: src/vision/ProtoboardAnalyzer.cpp.s
 
 # target to generate assembly for a file
 src/vision/ProtoboardAnalyzer.cpp.s:
-	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardAnalyzer.dir/build.make CMakeFiles/ProtoboardAnalyzer.dir/src/vision/ProtoboardAnalyzer.cpp.s
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardCore.dir/build.make CMakeFiles/ProtoboardCore.dir/src/vision/ProtoboardAnalyzer.cpp.s
 .PHONY : src/vision/ProtoboardAnalyzer.cpp.s
+
+tests/test_protoboard.o: tests/test_protoboard.cpp.o
+.PHONY : tests/test_protoboard.o
+
+# target to build an object file
+tests/test_protoboard.cpp.o:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/tests/test_protoboard.cpp.o
+.PHONY : tests/test_protoboard.cpp.o
+
+tests/test_protoboard.i: tests/test_protoboard.cpp.i
+.PHONY : tests/test_protoboard.i
+
+# target to preprocess a source file
+tests/test_protoboard.cpp.i:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/tests/test_protoboard.cpp.i
+.PHONY : tests/test_protoboard.cpp.i
+
+tests/test_protoboard.s: tests/test_protoboard.cpp.s
+.PHONY : tests/test_protoboard.s
+
+# target to generate assembly for a file
+tests/test_protoboard.cpp.s:
+	$(MAKE) $(MAKESILENT) -f CMakeFiles/ProtoboardTests.dir/build.make CMakeFiles/ProtoboardTests.dir/tests/test_protoboard.cpp.s
+.PHONY : tests/test_protoboard.cpp.s
 
 # Help Target
 help:
@@ -307,12 +467,25 @@ help:
 	@echo "... depend"
 	@echo "... edit_cache"
 	@echo "... rebuild_cache"
+	@echo "... test"
 	@echo "... ProtoboardAnalyzer_autogen"
 	@echo "... ProtoboardAnalyzer_autogen_timestamp_deps"
+	@echo "... ProtoboardCore_autogen"
+	@echo "... ProtoboardCore_autogen_timestamp_deps"
+	@echo "... ProtoboardTests_autogen"
+	@echo "... ProtoboardTests_autogen_timestamp_deps"
 	@echo "... ProtoboardAnalyzer"
+	@echo "... ProtoboardCore"
+	@echo "... ProtoboardTests"
 	@echo "... ProtoboardAnalyzer_autogen/mocs_compilation.o"
 	@echo "... ProtoboardAnalyzer_autogen/mocs_compilation.i"
 	@echo "... ProtoboardAnalyzer_autogen/mocs_compilation.s"
+	@echo "... ProtoboardCore_autogen/mocs_compilation.o"
+	@echo "... ProtoboardCore_autogen/mocs_compilation.i"
+	@echo "... ProtoboardCore_autogen/mocs_compilation.s"
+	@echo "... ProtoboardTests_autogen/mocs_compilation.o"
+	@echo "... ProtoboardTests_autogen/mocs_compilation.i"
+	@echo "... ProtoboardTests_autogen/mocs_compilation.s"
 	@echo "... src/database/DatabaseManager.o"
 	@echo "... src/database/DatabaseManager.i"
 	@echo "... src/database/DatabaseManager.s"
@@ -328,6 +501,9 @@ help:
 	@echo "... src/vision/ProtoboardAnalyzer.o"
 	@echo "... src/vision/ProtoboardAnalyzer.i"
 	@echo "... src/vision/ProtoboardAnalyzer.s"
+	@echo "... tests/test_protoboard.o"
+	@echo "... tests/test_protoboard.i"
+	@echo "... tests/test_protoboard.s"
 .PHONY : help
 
 

@@ -5,7 +5,6 @@ ProtoboardAnalyzer_autogen/timestamp: \
 	/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/3.28.3/CMakeSystem.cmake \
 	/C/Users/andre/Documents/Proyectos/PDI/CMakeLists.txt \
 	/C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/moc_predefs.h \
-	/C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.cpp \
 	/C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.h \
 	/C/Users/andre/Documents/Proyectos/PDI/src/main.cpp \
 	/C/Users/andre/Documents/Proyectos/PDI/src/models/Types.h \
@@ -13,7 +12,6 @@ ProtoboardAnalyzer_autogen/timestamp: \
 	/C/Users/andre/Documents/Proyectos/PDI/src/ui/GridCalibrationDialog.h \
 	/C/Users/andre/Documents/Proyectos/PDI/src/ui/MainWindow.cpp \
 	/C/Users/andre/Documents/Proyectos/PDI/src/ui/MainWindow.h \
-	/C/Users/andre/Documents/Proyectos/PDI/src/vision/ProtoboardAnalyzer.cpp \
 	/C/Users/andre/Documents/Proyectos/PDI/src/vision/ProtoboardAnalyzer.h \
 	/usr/include/alloca.h \
 	/usr/include/asm-generic/errno-base.h \
@@ -206,6 +204,7 @@ ProtoboardAnalyzer_autogen/timestamp: \
 	/usr/include/linux/limits.h \
 	/usr/include/locale.h \
 	/usr/include/opencv4/opencv2/core.hpp \
+	/usr/include/opencv4/opencv2/core/async.hpp \
 	/usr/include/opencv4/opencv2/core/base.hpp \
 	/usr/include/opencv4/opencv2/core/bufferpool.hpp \
 	/usr/include/opencv4/opencv2/core/check.hpp \
@@ -230,6 +229,13 @@ ProtoboardAnalyzer_autogen/timestamp: \
 	/usr/include/opencv4/opencv2/core/utility.hpp \
 	/usr/include/opencv4/opencv2/core/version.hpp \
 	/usr/include/opencv4/opencv2/core/vsx_utils.hpp \
+	/usr/include/opencv4/opencv2/dnn.hpp \
+	/usr/include/opencv4/opencv2/dnn/dict.hpp \
+	/usr/include/opencv4/opencv2/dnn/dnn.hpp \
+	/usr/include/opencv4/opencv2/dnn/dnn.inl.hpp \
+	/usr/include/opencv4/opencv2/dnn/layer.hpp \
+	/usr/include/opencv4/opencv2/dnn/utils/inference_engine.hpp \
+	/usr/include/opencv4/opencv2/dnn/version.hpp \
 	/usr/include/opencv4/opencv2/opencv_modules.hpp \
 	/usr/include/pthread.h \
 	/usr/include/sched.h \

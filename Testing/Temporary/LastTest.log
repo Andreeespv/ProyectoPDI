@@ -1,3 +1,21 @@
-Start testing: Nov 06 01:42 UTC
+Start testing: Nov 30 02:15 UTC
 ----------------------------------------------------------
-End testing: Nov 06 01:42 UTC
+1/1 Testing: ProtoboardPipelineTests
+1/1 Test: ProtoboardPipelineTests
+Command: "/C/Users/andre/Documents/Proyectos/PDI/ProtoboardTests"
+Directory: /C/Users/andre/Documents/Proyectos/PDI
+"ProtoboardPipelineTests" start time: Nov 30 02:15 UTC
+Output:
+----------------------------------------------------------
+[OK] Demo Board ONNX: 7 componentes en 48.9803 ms
+[OK] rf_02_oscilador_ic555 ONNX: 6 componentes y 6 conexiones
+[EXITO] Todas las pruebas de vision IA, calibracion, topologia y SQLite pasaron correctamente.
+<end of output>
+Test time =   0.84 sec
+----------------------------------------------------------
+Test Passed.
+"ProtoboardPipelineTests" end time: Nov 30 02:15 UTC
+"ProtoboardPipelineTests" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Nov 30 02:15 UTC

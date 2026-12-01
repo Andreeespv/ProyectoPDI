@@ -183,18 +183,6 @@
 	"HEADERS" : 
 	[
 		[
-			"/C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.h",
-			"MU",
-			"M7KQ2GL7XF/moc_DatabaseManager.cpp",
-			null
-		],
-		[
-			"/C/Users/andre/Documents/Proyectos/PDI/src/models/Types.h",
-			"MU",
-			"M4YTXQ7V2H/moc_Types.cpp",
-			null
-		],
-		[
 			"/C/Users/andre/Documents/Proyectos/PDI/src/ui/GridCalibrationDialog.h",
 			"MU",
 			"YPKJ5OE7LN/moc_GridCalibrationDialog.cpp",
@@ -204,12 +192,6 @@
 			"/C/Users/andre/Documents/Proyectos/PDI/src/ui/MainWindow.h",
 			"MU",
 			"YPKJ5OE7LN/moc_MainWindow.cpp",
-			null
-		],
-		[
-			"/C/Users/andre/Documents/Proyectos/PDI/src/vision/ProtoboardAnalyzer.h",
-			"MU",
-			"XVTGO7JYS7/moc_ProtoboardAnalyzer.cpp",
 			null
 		]
 	],
@@ -232,8 +214,8 @@
 		"/usr/include/x86_64-linux-gnu/qt6",
 		"/usr/lib/x86_64-linux-gnu/qt6/mkspecs/linux-g++",
 		"/usr/include/x86_64-linux-gnu/qt6/QtGui",
-		"/usr/include/x86_64-linux-gnu/qt6/QtWidgets",
 		"/usr/include/x86_64-linux-gnu/qt6/QtSql",
+		"/usr/include/x86_64-linux-gnu/qt6/QtWidgets",
 		"/usr/include",
 		"/usr/include/c++/13",
 		"/usr/include/x86_64-linux-gnu/c++/13",
@@ -263,7 +245,11 @@
 	],
 	"MOC_PREDEFS_FILE" : "/C/Users/andre/Documents/Proyectos/PDI/ProtoboardAnalyzer_autogen/moc_predefs.h",
 	"MOC_RELAXED_MODE" : false,
-	"MOC_SKIP" : [],
+	"MOC_SKIP" : 
+	[
+		"/C/Users/andre/Documents/Proyectos/PDI/ProtoboardCore_autogen/include/src/ui/ui_MainWindow.h",
+		"/C/Users/andre/Documents/Proyectos/PDI/ProtoboardCore_autogen/mocs_compilation.cpp"
+	],
 	"MULTI_CONFIG" : false,
 	"PARALLEL" : 8,
 	"PARSE_CACHE_FILE" : "/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardAnalyzer_autogen.dir/ParseCache.txt",
@@ -274,11 +260,6 @@
 	"SETTINGS_FILE" : "/C/Users/andre/Documents/Proyectos/PDI/CMakeFiles/ProtoboardAnalyzer_autogen.dir/AutogenUsed.txt",
 	"SOURCES" : 
 	[
-		[
-			"/C/Users/andre/Documents/Proyectos/PDI/src/database/DatabaseManager.cpp",
-			"MU",
-			null
-		],
 		[ "/C/Users/andre/Documents/Proyectos/PDI/src/main.cpp", "MU", null ],
 		[
 			"/C/Users/andre/Documents/Proyectos/PDI/src/ui/GridCalibrationDialog.cpp",
@@ -289,16 +270,15 @@
 			"/C/Users/andre/Documents/Proyectos/PDI/src/ui/MainWindow.cpp",
 			"MU",
 			null
-		],
-		[
-			"/C/Users/andre/Documents/Proyectos/PDI/src/vision/ProtoboardAnalyzer.cpp",
-			"MU",
-			null
 		]
 	],
 	"UIC_OPTIONS" : [],
 	"UIC_SEARCH_PATHS" : [],
-	"UIC_SKIP" : [],
+	"UIC_SKIP" : 
+	[
+		"/C/Users/andre/Documents/Proyectos/PDI/ProtoboardCore_autogen/include/src/ui/ui_MainWindow.h",
+		"/C/Users/andre/Documents/Proyectos/PDI/ProtoboardCore_autogen/mocs_compilation.cpp"
+	],
 	"UIC_UI_FILES" : [],
 	"VERBOSITY" : 0
 }

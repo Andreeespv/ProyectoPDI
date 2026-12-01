@@ -159,6 +159,7 @@ std::vector<cv::Point2f> orderQuadCorners(const std::vector<cv::Point2f>& pts)
 ProtoboardAnalyzer::ProtoboardAnalyzer()
 {
     m_classNames = {"Capacitor", "Diode", "IC", "Jumper", "LED", "Resistor"};
+    m_onnxClassNames = {"Breadboard", "Capacitor", "Component Leg", "Diode", "IC", "Jumper", "LED", "Resistor"};
     ensureRoboflowDatasetReady();
     loadOnnxModel();
 }
@@ -214,12 +215,60 @@ QString ProtoboardAnalyzer::ensureRoboflowDatasetReady()
     return m_datasetDir;
 }
 
+QStringList ProtoboardAnalyzer::parseOnnxMetadataClassNames(const QByteArray& onnxBytes)
+{
+    if (onnxBytes.isEmpty()) {
+        return {};
+    }
+
+    const int tailLen = std::min<int>(static_cast<int>(onnxBytes.size()), 32768);
+    const QString tailStr = QString::fromLatin1(
+        onnxBytes.constData() + (onnxBytes.size() - tailLen), tailLen
+    );
+
+    // Buscar diccionario Ultralytics embebido: {0: 'Breadboard', 1: 'Capacitor', ...}
+    QRegularExpression reDict(R"(\{(\s*\d+\s*:\s*['"][^'"]+['"]\s*,?\s*)+\})");
+    QRegularExpressionMatch dictMatch = reDict.match(tailStr);
+    if (!dictMatch.hasMatch()) {
+        return {};
+    }
+
+    const QString dictBody = dictMatch.captured(0);
+    QRegularExpression reEntry(R"((\d+)\s*:\s*['"]([^'"]+)['"])");
+    QRegularExpressionMatchIterator it = reEntry.globalMatch(dictBody);
+
+    QMap<int, QString> indexedNames;
+    int maxIdx = -1;
+    while (it.hasNext()) {
+        QRegularExpressionMatch m = it.next();
+        int idx = m.captured(1).toInt();
+        QString name = m.captured(2).trimmed();
+        indexedNames.insert(idx, name);
+        maxIdx = std::max(maxIdx, idx);
+    }
+
+    if (indexedNames.isEmpty() || maxIdx < 0 || maxIdx > 256) {
+        return {};
+    }
+
+    QStringList result;
+    result.reserve(maxIdx + 1);
+    for (int i = 0; i <= maxIdx; ++i) {
+        result.append(indexedNames.value(i, QString("Class-%1").arg(i)));
+    }
+    return result;
+}
+
 bool ProtoboardAnalyzer::loadOnnxModel(const QString& customOnnxPath)
 {
     QStringList candidates;
     if (!customOnnxPath.trimmed().isEmpty()) {
         candidates << customOnnxPath.trimmed();
     }
+    candidates << (QCoreApplication::applicationDirPath() + "/best.onnx")
+               << (QDir::currentPath() + "/best.onnx")
+               << (QDir::currentPath() + "/../best.onnx")
+               << (QDir::currentPath() + "/../../best.onnx");
     if (!m_datasetDir.isEmpty()) {
         candidates << (m_datasetDir + "/best.onnx");
     }
@@ -246,6 +295,10 @@ bool ProtoboardAnalyzer::loadOnnxModel(const QString& customOnnxPath)
                 net.setPreferableTarget(cv::dnn::DNN_TARGET_CPU);
                 m_onnxNet = net;
                 m_onnxModelPath = fi.absoluteFilePath();
+                const QStringList embeddedNames = parseOnnxMetadataClassNames(onnxBytes);
+                if (!embeddedNames.isEmpty()) {
+                    m_onnxClassNames = embeddedNames;
+                }
                 m_onnxLoaded = true;
                 return true;
             }
@@ -456,6 +509,9 @@ bool ProtoboardAnalyzer::loadImage(const QString& filePath)
     }
     m_currentImagePath = filePath;
     m_annotatedMat = m_originalMat.clone();
+    m_boardDetected = false;
+    m_detectedBoardRect = QRect();
+    m_detectedBoardQuad.clear();
     return true;
 }
 
@@ -512,6 +568,258 @@ void ProtoboardAnalyzer::generateDemoBoard()
 
     m_currentImagePath = "DEMO_SYNTHETIC_BOARD";
     m_annotatedMat = m_originalMat.clone();
+    m_boardDetected = true;
+    m_detectedBoardRect = QRect(0, 0, m_originalMat.cols, m_originalMat.rows);
+    m_detectedBoardQuad = {
+        cv::Point2f(0.0f, 0.0f),
+        cv::Point2f(static_cast<float>(m_originalMat.cols - 1), 0.0f),
+        cv::Point2f(static_cast<float>(m_originalMat.cols - 1), static_cast<float>(m_originalMat.rows - 1)),
+        cv::Point2f(0.0f, static_cast<float>(m_originalMat.rows - 1))
+    };
+}
+
+bool ProtoboardAnalyzer::detectProtoboardByHoleGrid(cv::Rect& outBoardRect,
+                                                    std::vector<cv::Point2f>& outQuad) const
+{
+    if (m_originalMat.empty()) {
+        return false;
+    }
+
+    const int origW = m_originalMat.cols;
+    const int origH = m_originalMat.rows;
+    const int workW = 800;
+    const int workH = std::max(200, static_cast<int>(std::round(static_cast<double>(origH) * workW / origW)));
+
+    cv::Mat workBgr, gray;
+    cv::resize(m_originalMat, workBgr, cv::Size(workW, workH), 0, 0, cv::INTER_AREA);
+    cv::cvtColor(workBgr, gray, cv::COLOR_BGR2GRAY);
+
+    // Detectar cavidades oscuras regulares de inserción (firma física única de una protoboard)
+    cv::Mat blackhat, binHoles;
+    cv::Mat bhKernel = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(11, 11));
+    cv::morphologyEx(gray, blackhat, cv::MORPH_BLACKHAT, bhKernel);
+    cv::threshold(blackhat, binHoles, 26, 255, cv::THRESH_BINARY);
+
+    std::vector<std::vector<cv::Point>> holeContours;
+    cv::findContours(binHoles, holeContours, cv::RETR_LIST, cv::CHAIN_APPROX_SIMPLE);
+
+    cv::Mat holeMask = cv::Mat::zeros(workH, workW, CV_8UC1);
+    std::vector<cv::Point> validCentroids;
+    validCentroids.reserve(holeContours.size());
+
+    for (const auto& hc : holeContours) {
+        double area = cv::contourArea(hc);
+        cv::Rect r = cv::boundingRect(hc);
+        double aspect = static_cast<double>(r.width) / std::max(1, r.height);
+        if (area >= 4.0 && area <= 150.0 && aspect >= 0.42 && aspect <= 2.35) {
+            cv::Point center(r.x + r.width / 2, r.y + r.height / 2);
+            validCentroids.push_back(center);
+            cv::circle(holeMask, center, 6, cv::Scalar(255), cv::FILLED);
+        }
+    }
+
+    if (validCentroids.size() < 25) {
+        return false;
+    }
+
+    // Agrupar la matriz periódica de agujeros en una sola región conexa de placa
+    cv::Mat clusterK = cv::getStructuringElement(cv::MORPH_RECT, cv::Size(56, 46));
+    cv::Mat clustered;
+    cv::morphologyEx(holeMask, clustered, cv::MORPH_CLOSE, clusterK);
+    cv::dilate(clustered, clustered, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(18, 18)));
+
+    std::vector<std::vector<cv::Point>> regionContours;
+    cv::findContours(clustered, regionContours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+
+    int bestClusterIdx = -1;
+    int maxHolesInCluster = 0;
+    cv::Rect bestWorkRect;
+
+    for (size_t i = 0; i < regionContours.size(); ++i) {
+        cv::Rect candRect = cv::boundingRect(regionContours[i]);
+        int count = 0;
+        for (const auto& pt : validCentroids) {
+            if (candRect.contains(pt)) {
+                ++count;
+            }
+        }
+        if (count > maxHolesInCluster) {
+            maxHolesInCluster = count;
+            bestClusterIdx = static_cast<int>(i);
+            bestWorkRect = candRect;
+        }
+    }
+
+    if (bestClusterIdx < 0 || maxHolesInCluster < 25) {
+        return false;
+    }
+
+    // Expandir margen plástico exterior de la protoboard alrededor de la grilla de agujeros
+    const int padX = static_cast<int>(std::round(bestWorkRect.width * 0.055));
+    const int padY = static_cast<int>(std::round(bestWorkRect.height * 0.085));
+    int wx1 = std::max(0, bestWorkRect.x - padX);
+    int wy1 = std::max(0, bestWorkRect.y - padY);
+    int wx2 = std::min(workW, bestWorkRect.x + bestWorkRect.width + padX);
+    int wy2 = std::min(workH, bestWorkRect.y + bestWorkRect.height + padY);
+
+    const double sx = static_cast<double>(origW) / workW;
+    const double sy = static_cast<double>(origH) / workH;
+
+    int ox1 = std::clamp(static_cast<int>(std::round(wx1 * sx)), 0, origW - 1);
+    int oy1 = std::clamp(static_cast<int>(std::round(wy1 * sy)), 0, origH - 1);
+    int ox2 = std::clamp(static_cast<int>(std::round(wx2 * sx)), ox1 + 20, origW);
+    int oy2 = std::clamp(static_cast<int>(std::round(wy2 * sy)), oy1 + 20, origH);
+
+    outBoardRect = cv::Rect(ox1, oy1, ox2 - ox1, oy2 - oy1);
+
+    cv::RotatedRect rotRect = cv::minAreaRect(regionContours[bestClusterIdx]);
+    cv::Point2f rPts[4];
+    rotRect.points(rPts);
+    std::vector<cv::Point2f> scaledPts;
+    for (int k = 0; k < 4; ++k) {
+        float px = std::clamp(static_cast<float>(rPts[k].x * sx), 0.0f, static_cast<float>(origW - 1));
+        float py = std::clamp(static_cast<float>(rPts[k].y * sy), 0.0f, static_cast<float>(origH - 1));
+        scaledPts.emplace_back(px, py);
+    }
+    outQuad = orderQuadCorners(scaledPts);
+    return true;
+}
+
+bool ProtoboardAnalyzer::isComponentInsideProtoboard(const cv::Rect& compBox,
+                                                     const QString& className,
+                                                     const std::vector<cv::Rect>& detectedLegs) const
+{
+    if (!m_boardDetected || m_detectedBoardRect.isEmpty() || m_originalMat.empty()) {
+        return false;
+    }
+
+    const int origW = m_originalMat.cols;
+    const int origH = m_originalMat.rows;
+    const cv::Rect boardRect(
+        m_detectedBoardRect.x(),
+        m_detectedBoardRect.y(),
+        m_detectedBoardRect.width(),
+        m_detectedBoardRect.height()
+    );
+
+    const QString lowerCls = className.toLower();
+    const bool isJumper = (lowerCls.contains("jumper") || lowerCls.contains("cable") || lowerCls.contains("puente"));
+    const bool isTall3D = (lowerCls.contains("capacitor") || lowerCls.contains("condensador") || lowerCls.contains("led"));
+
+    // 1. Descartar objetos cortados por el borde exterior de la imagen (ej. cables de fuente externos)
+    const int edgeMargin = std::max(3, std::min(origW, origH) / 180);
+    const bool touchesImgLeft   = (compBox.x <= edgeMargin);
+    const bool touchesImgTop    = (compBox.y <= edgeMargin);
+    const bool touchesImgRight  = (compBox.x + compBox.width >= origW - edgeMargin);
+    const bool touchesImgBottom = (compBox.y + compBox.height >= origH - edgeMargin);
+    const bool touchesAnyImgEdge = (touchesImgLeft || touchesImgTop || touchesImgRight || touchesImgBottom);
+
+    if (touchesImgLeft && boardRect.x > edgeMargin * 5) return false;
+    if (touchesImgTop && boardRect.y > edgeMargin * 5) return false;
+    if (touchesImgRight && (boardRect.x + boardRect.width) < (origW - edgeMargin * 5)) return false;
+    if (touchesImgBottom && (boardRect.y + boardRect.height) < (origH - edgeMargin * 5)) return false;
+
+    const int tolX = std::max(6, boardRect.width / 45);
+    const int tolY = std::max(6, boardRect.height / 35);
+    const cv::Rect paddedBoard(
+        std::max(0, boardRect.x - tolX),
+        std::max(0, boardRect.y - tolY),
+        std::min(origW - std::max(0, boardRect.x - tolX), boardRect.width + 2 * tolX),
+        std::min(origH - std::max(0, boardRect.y - tolY), boardRect.height + 2 * tolY)
+    );
+
+    const double compArea = std::max(1.0, static_cast<double>(compBox.area()));
+    const double interArea = static_cast<double>((compBox & paddedBoard).area());
+    const double overlapFrac = interArea / compArea;
+
+    if (touchesAnyImgEdge && (isJumper || overlapFrac < 0.75)) {
+        return false;
+    }
+
+    // 2. Verificar patas metálicas (Component Leg) asociadas al cuerpo del componente
+    const int legPad = std::max(8, std::min(origW, origH) / 55);
+    const cv::Rect legSearchBox(
+        std::max(0, compBox.x - legPad),
+        std::max(0, compBox.y - legPad),
+        std::min(origW - std::max(0, compBox.x - legPad), compBox.width + 2 * legPad),
+        std::min(origH - std::max(0, compBox.y - legPad), compBox.height + 2 * legPad)
+    );
+
+    int legsInsideBoard = 0;
+    int legsOutsideBoard = 0;
+    for (const auto& leg : detectedLegs) {
+        if ((leg & legSearchBox).area() > 0) {
+            const double legInBoard = static_cast<double>((leg & paddedBoard).area()) / std::max(1, leg.area());
+            if (legInBoard >= 0.35) {
+                ++legsInsideBoard;
+            } else {
+                ++legsOutsideBoard;
+            }
+        }
+    }
+
+    // Si tiene patas detectadas y todas están fuera de la protoboard (ej. diodo suelto en la mesa), descartar
+    if (legsInsideBoard == 0 && legsOutsideBoard > 0 && overlapFrac < 0.45) {
+        return false;
+    }
+
+    const cv::Point centerPt(compBox.x + compBox.width / 2, compBox.y + compBox.height / 2);
+    const cv::Point basePt(compBox.x + compBox.width / 2,
+                           compBox.y + compBox.height - std::max(2, compBox.height / 8));
+
+    if (isJumper) {
+        // Cables puente deben permanecer mayoritariamente dentro de la protoboard
+        return (overlapFrac >= 0.50 && (paddedBoard.contains(centerPt) || legsInsideBoard >= 2));
+    }
+
+    if (isTall3D) {
+        // Condensadores electrolíticos altos o LEDs pueden sobresalir arriba en perspectiva 3D,
+        // pero su base o sus patas deben insertar dentro de la protoboard
+        if (paddedBoard.contains(centerPt) && overlapFrac >= 0.35) {
+            return true;
+        }
+        if (paddedBoard.contains(basePt) && overlapFrac >= 0.14) {
+            return true;
+        }
+        if (legsInsideBoard >= 1 && overlapFrac >= 0.08 &&
+            centerPt.x >= paddedBoard.x && centerPt.x <= (paddedBoard.x + paddedBoard.width)) {
+            return true;
+        }
+        return false;
+    }
+
+    // Resistencias, Diodos e ICs planos montados sobre la protoboard
+    if (paddedBoard.contains(centerPt) && overlapFrac >= 0.40) {
+        return true;
+    }
+    if (legsInsideBoard >= 1 && overlapFrac >= 0.20) {
+        return true;
+    }
+    return false;
+}
+
+QString ProtoboardAnalyzer::mapBoardPointToGridPin(int x, int y, int imgW, int imgH) const
+{
+    if (!m_boardDetected || m_detectedBoardRect.isEmpty()) {
+        return mapPointToGridPin(x, y, imgW, imgH);
+    }
+
+    const double bx = m_detectedBoardRect.x();
+    const double by = m_detectedBoardRect.y();
+    const double bw = std::max(1, m_detectedBoardRect.width());
+    const double bh = std::max(1, m_detectedBoardRect.height());
+
+    // Si la protoboard cubre casi todo el encuadre (ej. Demo sintética o recorte exacto), mantener mapeo directo
+    if (bw >= 0.92 * imgW && bh >= 0.92 * imgH && bx <= 0.04 * imgW && by <= 0.04 * imgH) {
+        return mapPointToGridPin(x, y, imgW, imgH);
+    }
+
+    // Mapear coordenadas relativas dentro de la protoboard detectada al modelo canónico 800x500
+    const double relX = std::clamp((x - bx) / bw, 0.0, 1.0);
+    const double relY = std::clamp((y - by) / bh, 0.0, 1.0);
+    const int canonX = static_cast<int>(std::round(36.0 + relX * 728.0));
+    const int canonY = static_cast<int>(std::round(28.0 + relY * 444.0));
+    return mapPointToGridPin(canonX, canonY, 800, 500);
 }
 
 QString ProtoboardAnalyzer::mapPointToGridPin(int x, int y, int imgW, int imgH)
@@ -704,14 +1012,29 @@ QVector<NodeTopologyRecord> ProtoboardAnalyzer::buildNodeTopology(const QVector<
     return list;
 }
 
-void ProtoboardAnalyzer::assignComponentPins(ComponentRecord& comp, int imgW, int imgH) const
+void ProtoboardAnalyzer::assignComponentPins(ComponentRecord& comp, int imgW, int imgH,
+                                             const std::vector<cv::Rect>& detectedLegs) const
 {
     const QRect& box = comp.boundingBox;
 
     if (isIntegratedCircuitType(comp.type)) {
-        double normX1 = (imgW > 0) ? (static_cast<double>(box.x() + 7) * 800.0 / imgW) : (box.x() + 7);
-        double normX2 = (imgW > 0) ? (static_cast<double>(box.x() + box.width() - 7) * 800.0 / imgW)
-                                   : (box.x() + box.width() - 7);
+        double normX1 = box.x() + 7;
+        double normX2 = box.x() + box.width() - 7;
+        if (m_boardDetected && !m_detectedBoardRect.isEmpty()) {
+            const double bx = m_detectedBoardRect.x();
+            const double bw = std::max(1, m_detectedBoardRect.width());
+            if (bw >= 0.92 * imgW && bx <= 0.04 * imgW) {
+                normX1 = (imgW > 0) ? (normX1 * 800.0 / imgW) : normX1;
+                normX2 = (imgW > 0) ? (normX2 * 800.0 / imgW) : normX2;
+            } else {
+                normX1 = 36.0 + std::clamp((normX1 - bx) / bw, 0.0, 1.0) * 728.0;
+                normX2 = 36.0 + std::clamp((normX2 - bx) / bw, 0.0, 1.0) * 728.0;
+            }
+        } else if (imgW > 0) {
+            normX1 = normX1 * 800.0 / imgW;
+            normX2 = normX2 * 800.0 / imgW;
+        }
+
         int colStart = std::clamp(static_cast<int>(std::round((normX1 - 60.0) / 20.0)) + 1, 1, 35);
         int colEnd = std::clamp(static_cast<int>(std::round((normX2 - 60.0) / 20.0)) + 1, colStart, 35);
 
@@ -725,26 +1048,124 @@ void ProtoboardAnalyzer::assignComponentPins(ComponentRecord& comp, int imgW, in
         return;
     }
 
-    cv::Point termA, termB;
     const int x = box.x();
     const int y = box.y();
     const int w = box.width();
     const int h = box.height();
+    const cv::Rect cRect(x, y, w, h);
+    const cv::Point2d bodyCenter(x + w * 0.5, y + h * 0.5);
 
-    if (h > static_cast<int>(w * 1.28)) {
-        // Componente orientado verticalmente (ej. jumper a bus o cruzando canal central)
-        int marginY = std::min(5, std::max(1, h / 12));
-        termA = cv::Point(x + w / 2, y + marginY);
-        termB = cv::Point(x + w / 2, y + h - marginY);
-    } else {
-        // Componente orientado horizontalmente
-        int marginX = std::min(5, std::max(1, w / 14));
-        termA = cv::Point(x + marginX, y + h / 2);
-        termB = cv::Point(x + w - marginX, y + h / 2);
+    cv::Rect paddedBoard(0, 0, std::max(1, imgW), std::max(1, imgH));
+    if (m_boardDetected && !m_detectedBoardRect.isEmpty()) {
+        int tolX = std::max(6, m_detectedBoardRect.width() / 45);
+        int tolY = std::max(6, m_detectedBoardRect.height() / 35);
+        int px1 = std::max(0, m_detectedBoardRect.x() - tolX);
+        int py1 = std::max(0, m_detectedBoardRect.y() - tolY);
+        int px2 = std::min(imgW, m_detectedBoardRect.x() + m_detectedBoardRect.width() + tolX);
+        int py2 = std::min(imgH, m_detectedBoardRect.y() + m_detectedBoardRect.height() + tolY);
+        paddedBoard = cv::Rect(px1, py1, std::max(1, px2 - px1), std::max(1, py2 - py1));
     }
 
-    comp.pinA = mapPointToGridPin(termA.x, termA.y, imgW, imgH);
-    comp.pinB = mapPointToGridPin(termB.x, termB.y, imgW, imgH);
+    // 1. Intentar localizar los puntos exactos de inserción mediante las patas detectadas (Component Leg)
+    std::vector<cv::Point> legTips;
+    if (!detectedLegs.empty()) {
+        const int legPad = std::max(8, std::min(imgW, imgH) / 55);
+        const cv::Rect searchRect(
+            std::max(0, x - legPad),
+            std::max(0, y - legPad),
+            std::min(imgW - std::max(0, x - legPad), w + 2 * legPad),
+            std::min(imgH - std::max(0, y - legPad), h + 2 * legPad)
+        );
+
+        for (const auto& leg : detectedLegs) {
+            if ((leg & searchRect).area() <= 0) {
+                continue;
+            }
+            // Evaluar candidatos en los extremos del recuadro de la pata y elegir el más alejado del cuerpo
+            const int inX = std::min(3, std::max(1, leg.width / 6));
+            const int inY = std::min(3, std::max(1, leg.height / 6));
+            const std::vector<cv::Point> candidates = {
+                cv::Point(leg.x + inX, leg.y + leg.height / 2),
+                cv::Point(leg.x + leg.width - inX, leg.y + leg.height / 2),
+                cv::Point(leg.x + leg.width / 2, leg.y + inY),
+                cv::Point(leg.x + leg.width / 2, leg.y + leg.height - inY),
+                cv::Point(leg.x + inX, leg.y + inY),
+                cv::Point(leg.x + leg.width - inX, leg.y + leg.height - inY),
+                cv::Point(leg.x + leg.width - inX, leg.y + inY),
+                cv::Point(leg.x + inX, leg.y + leg.height - inY)
+            };
+
+            double bestDist2 = -1.0;
+            cv::Point bestTip(leg.x + leg.width / 2, leg.y + leg.height / 2);
+            for (const auto& pt : candidates) {
+                if (!paddedBoard.contains(pt)) {
+                    continue;
+                }
+                double dx = pt.x - bodyCenter.x;
+                double dy = pt.y - bodyCenter.y;
+                double d2 = dx * dx + dy * dy;
+                if (d2 > bestDist2) {
+                    bestDist2 = d2;
+                    bestTip = pt;
+                }
+            }
+            if (bestDist2 >= 0.0) {
+                legTips.push_back(bestTip);
+            }
+        }
+    }
+
+    cv::Point termA, termB;
+    bool assignedFromLegs = false;
+
+    if (legTips.size() >= 2) {
+        double maxSep2 = -1.0;
+        size_t bestI = 0, bestJ = 1;
+        for (size_t i = 0; i < legTips.size(); ++i) {
+            for (size_t j = i + 1; j < legTips.size(); ++j) {
+                double dx = legTips[i].x - legTips[j].x;
+                double dy = legTips[i].y - legTips[j].y;
+                double sep2 = dx * dx + dy * dy;
+                if (sep2 > maxSep2) {
+                    maxSep2 = sep2;
+                    bestI = i;
+                    bestJ = j;
+                }
+            }
+        }
+        if (maxSep2 >= 36.0) {
+            termA = legTips[bestI];
+            termB = legTips[bestJ];
+            if (termA.x > termB.x || (std::abs(termA.x - termB.x) <= 4 && termA.y > termB.y)) {
+                std::swap(termA, termB);
+            }
+            assignedFromLegs = true;
+        }
+    }
+
+    if (!assignedFromLegs) {
+        cv::Rect validBox = (cRect & paddedBoard).area() > 0 ? (cRect & paddedBoard) : cRect;
+        const bool isTallProtruding = (m_boardDetected && !m_detectedBoardRect.isEmpty() &&
+                                       y < m_detectedBoardRect.y() &&
+                                       (comp.type == "Condensador" || comp.type == "LED"));
+        if (isTallProtruding) {
+            // Componente cilíndrico alto en perspectiva 3D: los terminales insertan en su base inferior
+            int baseY = std::min(paddedBoard.y + paddedBoard.height - 2, y + h - std::max(2, h / 14));
+            termA = cv::Point(validBox.x + std::max(2, validBox.width / 3), baseY);
+            termB = cv::Point(validBox.x + validBox.width - std::max(2, validBox.width / 3), baseY);
+        } else if (validBox.height > static_cast<int>(validBox.width * 1.28)) {
+            int marginY = std::min(5, std::max(1, validBox.height / 12));
+            termA = cv::Point(validBox.x + validBox.width / 2, validBox.y + marginY);
+            termB = cv::Point(validBox.x + validBox.width / 2, validBox.y + validBox.height - marginY);
+        } else {
+            int marginX = std::min(5, std::max(1, validBox.width / 14));
+            termA = cv::Point(validBox.x + marginX, validBox.y + validBox.height / 2);
+            termB = cv::Point(validBox.x + validBox.width - marginX, validBox.y + validBox.height / 2);
+        }
+    }
+
+    comp.pinA = mapBoardPointToGridPin(termA.x, termA.y, imgW, imgH);
+    comp.pinB = mapBoardPointToGridPin(termB.x, termB.y, imgW, imgH);
 }
 
 bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisResult& outResult)
@@ -807,10 +1228,56 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
         return false;
     }
     const int numClasses = numCols - 4;
+    const QStringList& activeNames = (m_onnxClassNames.size() == numClasses)
+                                         ? m_onnxClassNames
+                                         : m_classNames;
+
+    int breadboardClassIdx = -1;
+    int legClassIdx = -1;
+    for (int c = 0; c < activeNames.size(); ++c) {
+        const QString nm = activeNames[c].toLower();
+        if (nm == "breadboard" || nm.contains("protoboard")) {
+            breadboardClassIdx = c;
+        } else if (nm.contains("leg") || nm.contains("pata") || nm.contains("pin")) {
+            legClassIdx = c;
+        }
+    }
+
+    const float auxFloor = 0.18f; // Umbral auxiliar para detectar Breadboard y Component Leg con robustez
+    const float compFloor = static_cast<float>(m_confidenceThreshold);
+
+    std::vector<cv::Rect> boardCandBoxes;
+    std::vector<float> boardCandScores;
+
+    std::vector<cv::Rect> legCandBoxes;
+    std::vector<float> legCandScores;
 
     std::vector<cv::Rect> rawBoxes;
     std::vector<float> rawScores;
     std::vector<int> rawClassIds;
+
+    auto decodeBox = [&](const float* rowPtr) -> cv::Rect {
+        float cx = rowPtr[0];
+        float cy = rowPtr[1];
+        float bw = rowPtr[2];
+        float bh = rowPtr[3];
+        if (cx <= 2.0f && cy <= 2.0f && bw <= 2.0f && bh <= 2.0f) {
+            cx *= inputSize;
+            cy *= inputSize;
+            bw *= inputSize;
+            bh *= inputSize;
+        }
+        double x1 = (cx - bw * 0.5 - padX) / scale;
+        double y1 = (cy - bh * 0.5 - padY) / scale;
+        double x2 = (cx + bw * 0.5 - padX) / scale;
+        double y2 = (cy + bh * 0.5 - padY) / scale;
+
+        int ix1 = std::clamp(static_cast<int>(std::round(x1)), 0, origW - 1);
+        int iy1 = std::clamp(static_cast<int>(std::round(y1)), 0, origH - 1);
+        int ix2 = std::clamp(static_cast<int>(std::round(x2)), ix1 + 4, origW);
+        int iy2 = std::clamp(static_cast<int>(std::round(y2)), iy1 + 4, origH);
+        return cv::Rect(ix1, iy1, ix2 - ix1, iy2 - iy1);
+    };
 
     for (int r = 0; r < detMat.rows; ++r) {
         const float* rowPtr = detMat.ptr<float>(r);
@@ -823,39 +1290,114 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
             }
         }
 
-        if (bestScore < static_cast<float>(m_confidenceThreshold)) {
+        if (bestClass == breadboardClassIdx) {
+            if (bestScore >= auxFloor) {
+                boardCandBoxes.push_back(decodeBox(rowPtr));
+                boardCandScores.push_back(bestScore);
+            }
             continue;
         }
 
-        float cx = rowPtr[0];
-        float cy = rowPtr[1];
-        float bw = rowPtr[2];
-        float bh = rowPtr[3];
-
-        // Soportar tanto coordenadas en píxeles [0..640] como normalizadas [0..1]
-        if (cx <= 2.0f && cy <= 2.0f && bw <= 2.0f && bh <= 2.0f) {
-            cx *= inputSize;
-            cy *= inputSize;
-            bw *= inputSize;
-            bh *= inputSize;
+        if (bestClass == legClassIdx) {
+            if (bestScore >= auxFloor) {
+                legCandBoxes.push_back(decodeBox(rowPtr));
+                legCandScores.push_back(bestScore);
+            }
+            continue;
         }
 
-        double x1 = (cx - bw * 0.5 - padX) / scale;
-        double y1 = (cy - bh * 0.5 - padY) / scale;
-        double x2 = (cx + bw * 0.5 - padX) / scale;
-        double y2 = (cy + bh * 0.5 - padY) / scale;
+        if (bestScore < compFloor) {
+            continue;
+        }
 
-        int ix1 = std::clamp(static_cast<int>(std::round(x1)), 0, origW - 1);
-        int iy1 = std::clamp(static_cast<int>(std::round(y1)), 0, origH - 1);
-        int ix2 = std::clamp(static_cast<int>(std::round(x2)), ix1 + 4, origW);
-        int iy2 = std::clamp(static_cast<int>(std::round(y2)), iy1 + 4, origH);
-
-        rawBoxes.emplace_back(ix1, iy1, ix2 - ix1, iy2 - iy1);
+        rawBoxes.push_back(decodeBox(rowPtr));
         rawScores.push_back(bestScore);
         rawClassIds.push_back(bestClass);
     }
 
-    // NMS por clase (mediante desplazamiento virtual por clase) para no suprimir componentes distintos cercanos
+    // 1. Determinar región exacta de la Protoboard (Breadboard ONNX -> respaldo por grilla de agujeros)
+    m_boardDetected = false;
+    m_detectedBoardRect = QRect();
+    m_detectedBoardQuad.clear();
+
+    std::vector<int> keepBoards;
+    if (!boardCandBoxes.empty()) {
+        cv::dnn::NMSBoxes(boardCandBoxes, boardCandScores, auxFloor, 0.45f, keepBoards);
+    }
+
+    const double minValidBoardArea = static_cast<double>(origW) * origH * 0.04;
+    cv::Rect mergedBoardRect;
+    bool foundOnnxBoard = false;
+
+    for (int bIdx : keepBoards) {
+        const cv::Rect& cand = boardCandBoxes[bIdx];
+        if (cand.area() < minValidBoardArea) {
+            continue;
+        }
+        mergedBoardRect = cand;
+        foundOnnxBoard = true;
+        break; // Tomar la detección principal de mayor confianza
+    }
+
+    cv::Rect holeGridRect;
+    std::vector<cv::Point2f> holeGridQuad;
+    const bool foundHoleGrid = detectProtoboardByHoleGrid(holeGridRect, holeGridQuad);
+
+    if (foundOnnxBoard) {
+        // Si la grilla física de agujeros delimita con mayor ajuste una caja ONNX que se extendió al fondo/cables, refinarla
+        if (foundHoleGrid && holeGridRect.area() > minValidBoardArea) {
+            const double interWithHoles = static_cast<double>((mergedBoardRect & holeGridRect).area());
+            if (interWithHoles >= 0.65 * holeGridRect.area() &&
+                mergedBoardRect.height > static_cast<int>(holeGridRect.height * 1.28)) {
+                int rx1 = std::max(mergedBoardRect.x, holeGridRect.x - holeGridRect.width / 25);
+                int ry1 = std::max(mergedBoardRect.y, holeGridRect.y - holeGridRect.height / 18);
+                int rx2 = std::min(mergedBoardRect.x + mergedBoardRect.width,
+                                   holeGridRect.x + holeGridRect.width + holeGridRect.width / 25);
+                int ry2 = std::min(mergedBoardRect.y + mergedBoardRect.height,
+                                   holeGridRect.y + holeGridRect.height + holeGridRect.height / 18);
+                if (rx2 > rx1 + 20 && ry2 > ry1 + 20) {
+                    mergedBoardRect = cv::Rect(rx1, ry1, rx2 - rx1, ry2 - ry1);
+                }
+            }
+        }
+
+        m_boardDetected = true;
+        m_detectedBoardRect = QRect(mergedBoardRect.x, mergedBoardRect.y,
+                                    mergedBoardRect.width, mergedBoardRect.height);
+        m_detectedBoardQuad = {
+            cv::Point2f(static_cast<float>(mergedBoardRect.x), static_cast<float>(mergedBoardRect.y)),
+            cv::Point2f(static_cast<float>(mergedBoardRect.x + mergedBoardRect.width), static_cast<float>(mergedBoardRect.y)),
+            cv::Point2f(static_cast<float>(mergedBoardRect.x + mergedBoardRect.width), static_cast<float>(mergedBoardRect.y + mergedBoardRect.height)),
+            cv::Point2f(static_cast<float>(mergedBoardRect.x), static_cast<float>(mergedBoardRect.y + mergedBoardRect.height))
+        };
+    } else if (foundHoleGrid) {
+        m_boardDetected = true;
+        m_detectedBoardRect = QRect(holeGridRect.x, holeGridRect.y,
+                                    holeGridRect.width, holeGridRect.height);
+        m_detectedBoardQuad = holeGridQuad;
+    }
+
+    outResult.boardDetected = m_boardDetected;
+    outResult.detectedBoardRect = m_detectedBoardRect;
+    outResult.detectionSource = "YOLOv8 ONNX (cv::dnn)";
+
+    // Si no existe protoboard en la fotografía, no reconocer falsos componentes sueltos
+    if (!m_boardDetected) {
+        return true;
+    }
+
+    // 2. NMS para las patas metálicas detectadas (Component Leg)
+    std::vector<cv::Rect> nmsLegs;
+    if (!legCandBoxes.empty()) {
+        std::vector<int> keepLegs;
+        cv::dnn::NMSBoxes(legCandBoxes, legCandScores, auxFloor, 0.50f, keepLegs);
+        nmsLegs.reserve(keepLegs.size());
+        for (int lIdx : keepLegs) {
+            nmsLegs.push_back(legCandBoxes[lIdx]);
+        }
+    }
+
+    // 3. NMS por clase para componentes electrónicos reales
     std::vector<cv::Rect> offsetBoxes;
     offsetBoxes.reserve(rawBoxes.size());
     const int classOffsetStride = std::max(origW, origH) * 2;
@@ -866,11 +1408,48 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
         offsetBoxes.push_back(b);
     }
 
+    std::vector<int> nmsIndices;
+    if (!offsetBoxes.empty()) {
+        cv::dnn::NMSBoxes(offsetBoxes, rawScores,
+                          compFloor,
+                          static_cast<float>(m_nmsThreshold),
+                          nmsIndices);
+    }
+
+    // Suprimir duplicados anidados de la misma clase y colisiones multi-clase sobre el mismo objeto físico
     std::vector<int> keepIndices;
-    cv::dnn::NMSBoxes(offsetBoxes, rawScores,
-                      static_cast<float>(m_confidenceThreshold),
-                      static_cast<float>(m_nmsThreshold),
-                      keepIndices);
+    keepIndices.reserve(nmsIndices.size());
+    for (int candIdx : nmsIndices) {
+        const cv::Rect& candBox = rawBoxes[candIdx];
+        if (!isComponentInsideProtoboard(candBox,
+                                         (rawClassIds[candIdx] >= 0 && rawClassIds[candIdx] < activeNames.size())
+                                             ? activeNames[rawClassIds[candIdx]]
+                                             : QString(),
+                                         nmsLegs)) {
+            continue;
+        }
+
+        bool duplicatePhysicalObj = false;
+        for (int prevIdx : keepIndices) {
+            const cv::Rect& prevBox = rawBoxes[prevIdx];
+            const double inter = static_cast<double>((candBox & prevBox).area());
+            if (inter <= 0.0) {
+                continue;
+            }
+            const double unionA = static_cast<double>(candBox.area() + prevBox.area()) - inter;
+            const double minA = static_cast<double>(std::min(candBox.area(), prevBox.area()));
+            const double iou = (unionA > 0.0) ? (inter / unionA) : 0.0;
+            const double containment = (minA > 0.0) ? (inter / minA) : 0.0;
+
+            if (iou > 0.50 || (rawClassIds[candIdx] == rawClassIds[prevIdx] && containment > 0.65)) {
+                duplicatePhysicalObj = true;
+                break;
+            }
+        }
+        if (!duplicatePhysicalObj) {
+            keepIndices.push_back(candIdx);
+        }
+    }
 
     // Ordenar detecciones espacialmente (arriba->abajo, izquierda->derecha) para etiquetas consistentes
     std::sort(keepIndices.begin(), keepIndices.end(), [&](int a, int b) {
@@ -883,13 +1462,14 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
     QMap<QString, int> prefixCounters;
     for (int idx : keepIndices) {
         const int clsId = rawClassIds[idx];
-        const QString className = (clsId >= 0 && clsId < m_classNames.size())
-                                      ? m_classNames[clsId]
+        const QString className = (clsId >= 0 && clsId < activeNames.size())
+                                      ? activeNames[clsId]
                                       : QString("Class-%1").arg(clsId);
+        const cv::Rect& b = rawBoxes[idx];
+
         const QString prefix = shortPrefixForClass(className);
         const int num = ++prefixCounters[prefix];
 
-        const cv::Rect& b = rawBoxes[idx];
         ComponentRecord comp;
         comp.boxId = boxId;
         comp.photoId = photoId;
@@ -897,13 +1477,12 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
         comp.label = QString("%1%2").arg(prefix).arg(num);
         comp.boundingBox = QRect(b.x, b.y, b.width, b.height);
         comp.confidence = static_cast<double>(rawScores[idx]);
-        assignComponentPins(comp, origW, origH);
+        assignComponentPins(comp, origW, origH, nmsLegs);
         comp.value = estimateComponentValue(className, num, comp.boundingBox, m_originalMat, comp.pinA);
 
         outResult.detectedComponents.append(comp);
     }
 
-    outResult.detectionSource = "YOLOv8 ONNX (cv::dnn)";
     return true;
 }
 
@@ -917,6 +1496,22 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
 
     const int W = m_originalMat.cols;
     const int H = m_originalMat.rows;
+
+    if (!m_boardDetected) {
+        cv::Rect fbRect;
+        std::vector<cv::Point2f> fbQuad;
+        if (detectProtoboardByHoleGrid(fbRect, fbQuad)) {
+            m_boardDetected = true;
+            m_detectedBoardRect = QRect(fbRect.x, fbRect.y, fbRect.width, fbRect.height);
+            m_detectedBoardQuad = fbQuad;
+        } else {
+            m_boardDetected = true;
+            m_detectedBoardRect = QRect(0, 0, W, H);
+        }
+    }
+    outResult.boardDetected = m_boardDetected;
+    outResult.detectedBoardRect = m_detectedBoardRect;
+
     QTextStream in(&f);
 
     QMap<QString, int> prefixCounters;
@@ -949,6 +1544,15 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
         const QString className = (classId >= 0 && classId < m_classNames.size())
                                       ? m_classNames[classId]
                                       : QString("Class-%1").arg(classId);
+        if (className.compare("Breadboard", Qt::CaseInsensitive) == 0 ||
+            className.contains("Leg", Qt::CaseInsensitive)) {
+            continue;
+        }
+
+        if (!isComponentInsideProtoboard(cv::Rect(x, y, rectW, rectH), className, {})) {
+            continue;
+        }
+
         const QString prefix = shortPrefixForClass(className);
         const int num = ++prefixCounters[prefix];
 
@@ -973,6 +1577,28 @@ bool ProtoboardAnalyzer::analyzeWithClassicalVision(int boxId, int photoId, Anal
 {
     const int origW = m_originalMat.cols;
     const int origH = m_originalMat.rows;
+
+    if (m_currentImagePath != "DEMO_SYNTHETIC_BOARD") {
+        cv::Rect fbRect;
+        std::vector<cv::Point2f> fbQuad;
+        if (detectProtoboardByHoleGrid(fbRect, fbQuad)) {
+            m_boardDetected = true;
+            m_detectedBoardRect = QRect(fbRect.x, fbRect.y, fbRect.width, fbRect.height);
+            m_detectedBoardQuad = fbQuad;
+        } else {
+            m_boardDetected = false;
+            m_detectedBoardRect = QRect();
+            m_detectedBoardQuad.clear();
+        }
+    }
+
+    outResult.boardDetected = m_boardDetected;
+    outResult.detectedBoardRect = m_detectedBoardRect;
+    outResult.detectionSource = "OpenCV Morfológico + HSV";
+
+    if (!m_boardDetected) {
+        return true;
+    }
 
     // Escalar a resolución canónica 800x500 para invarianza de escala en fotos reales de alta resolución
     const int workW = 800;
@@ -1100,6 +1726,10 @@ bool ProtoboardAnalyzer::analyzeWithClassicalVision(int boxId, int photoId, Anal
         int ow = std::clamp(static_cast<int>(std::round(c.workRect.width * scaleX)), 4, origW - ox);
         int oh = std::clamp(static_cast<int>(std::round(c.workRect.height * scaleY)), 4, origH - oy);
 
+        if (!isComponentInsideProtoboard(cv::Rect(ox, oy, ow, oh), c.className, {})) {
+            continue;
+        }
+
         const QString prefix = shortPrefixForClass(c.className);
         const int num = ++prefixCounters[prefix];
 
@@ -1132,6 +1762,41 @@ void ProtoboardAnalyzer::drawAnnotationsOnMat(cv::Mat& canvas,
     const double resScale = std::clamp(canvas.cols / 800.0, 0.75, 2.8);
     const int boxThick = std::max(2, static_cast<int>(std::round(2.0 * resScale)));
     const double fontScale = 0.42 * resScale;
+
+    // Dibujar delimitación de la Protoboard detectada
+    if (m_boardDetected && !m_detectedBoardRect.isEmpty()) {
+        int bx1 = std::clamp(m_detectedBoardRect.x(), 2, canvas.cols - 3);
+        int by1 = std::clamp(m_detectedBoardRect.y(), 2, canvas.rows - 3);
+        int bx2 = std::clamp(m_detectedBoardRect.x() + m_detectedBoardRect.width(), bx1 + 4, canvas.cols - 3);
+        int by2 = std::clamp(m_detectedBoardRect.y() + m_detectedBoardRect.height(), by1 + 4, canvas.rows - 3);
+        cv::Rect bRect(bx1, by1, bx2 - bx1, by2 - by1);
+
+        const cv::Scalar boardColor(85, 195, 50); // Verde sobrio para el contorno de la protoboard
+        cv::rectangle(canvas, bRect, boardColor, std::max(2, boxThick), cv::LINE_AA);
+
+        // Escuadras en las 4 esquinas de la protoboard detectada
+        const int cornerLen = std::min({28, bRect.width / 8, bRect.height / 8});
+        const int cThick = std::max(3, boxThick + 1);
+        cv::line(canvas, cv::Point(bx1, by1), cv::Point(bx1 + cornerLen, by1), boardColor, cThick, cv::LINE_AA);
+        cv::line(canvas, cv::Point(bx1, by1), cv::Point(bx1, by1 + cornerLen), boardColor, cThick, cv::LINE_AA);
+        cv::line(canvas, cv::Point(bx2, by1), cv::Point(bx2 - cornerLen, by1), boardColor, cThick, cv::LINE_AA);
+        cv::line(canvas, cv::Point(bx2, by1), cv::Point(bx2, by1 + cornerLen), boardColor, cThick, cv::LINE_AA);
+        cv::line(canvas, cv::Point(bx1, by2), cv::Point(bx1 + cornerLen, by2), boardColor, cThick, cv::LINE_AA);
+        cv::line(canvas, cv::Point(bx1, by2), cv::Point(bx1, by2 - cornerLen), boardColor, cThick, cv::LINE_AA);
+        cv::line(canvas, cv::Point(bx2, by2), cv::Point(bx2 - cornerLen, by2), boardColor, cThick, cv::LINE_AA);
+        cv::line(canvas, cv::Point(bx2, by2), cv::Point(bx2, by2 - cornerLen), boardColor, cThick, cv::LINE_AA);
+
+        const std::string protoTag = "Protoboard";
+        int bBase = 0;
+        cv::Size ptSz = cv::getTextSize(protoTag, cv::FONT_HERSHEY_SIMPLEX, fontScale, 1, &bBase);
+        int tagH = ptSz.height + static_cast<int>(8 * resScale);
+        int tagY = (by1 > tagH + 40) ? (by1 - tagH) : (by2 - tagH - 4);
+        int tagX = std::clamp(bx1, 4, std::max(4, canvas.cols - ptSz.width - 16));
+        cv::rectangle(canvas, cv::Rect(tagX, tagY, ptSz.width + 12, tagH), cv::Scalar(40, 115, 25), cv::FILLED);
+        cv::putText(canvas, protoTag, cv::Point(tagX + 6, tagY + tagH - static_cast<int>(4 * resScale)),
+                    cv::FONT_HERSHEY_SIMPLEX, fontScale, cv::Scalar(255, 255, 255),
+                    std::max(1, static_cast<int>(std::round(resScale))), cv::LINE_AA);
+    }
 
     for (int i = 0; i < components.size(); ++i) {
         const auto& comp = components[i];
@@ -1293,8 +1958,7 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
             ranSuccessfully = true;
         } else if (!yoloLabelPath.isEmpty() && analyzeWithRoboflowYoloLabels(yoloLabelPath, boxId, photoId, result)) {
             ranSuccessfully = true;
-        } else if (m_onnxLoaded) {
-            // Si el modelo ONNX corrió válidamente pero la protoboard está vacía (0 componentes)
+        } else if (m_onnxLoaded && m_currentImagePath != "DEMO_SYNTHETIC_BOARD") {
             ranSuccessfully = true;
             result.detectionSource = "YOLOv8 ONNX (cv::dnn)";
         } else {
@@ -1302,6 +1966,8 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
         }
     }
 
+    result.boardDetected = m_boardDetected;
+    result.detectedBoardRect = m_detectedBoardRect;
     result.inferenceTimeMs = timer.nsecsElapsed() / 1e6;
     buildConnectionsFromPins(photoId, result);
 
@@ -1312,20 +1978,26 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
         }
     }
 
-    const QString banner = QString("DETECTADOS: %1 componentes | %2 conexiones")
-                               .arg(result.detectedComponents.size())
-                               .arg(result.detectedConnections.size());
+    const QString banner = m_boardDetected
+                               ? QString("PROTOBOARD DETECTADA | COMPONENTES: %1 | CONEXIONES: %2")
+                                     .arg(result.detectedComponents.size())
+                                     .arg(result.detectedConnections.size())
+                               : QString("SIN PROTOBOARD DETECTADA EN LA IMAGEN");
     drawAnnotationsOnMat(m_annotatedMat, result.detectedComponents, banner, -1);
 
     result.success = ranSuccessfully;
-    QString alertSuffix = (shortCircuitCount > 0)
-                              ? QString(" | ALERTA: %1 cortocircuito(s) detectado(s).").arg(shortCircuitCount)
-                              : QString();
-    result.summaryMessage = QString("%1 componente(s), %2 nodo(s) y %3 conexión(es)%4")
-                                .arg(result.detectedComponents.size())
-                                .arg(result.nodeTopologies.size())
-                                .arg(result.detectedConnections.size())
-                                .arg(alertSuffix);
+    if (!m_boardDetected) {
+        result.summaryMessage = "No se detectó ninguna protoboard válida en la fotografía.";
+    } else {
+        QString alertSuffix = (shortCircuitCount > 0)
+                                  ? QString(" | ALERTA: %1 cortocircuito(s) detectado(s).").arg(shortCircuitCount)
+                                  : QString();
+        result.summaryMessage = QString("Protoboard detectada: %1 componente(s), %2 nodo(s) y %3 conexión(es)%4")
+                                    .arg(result.detectedComponents.size())
+                                    .arg(result.nodeTopologies.size())
+                                    .arg(result.detectedConnections.size())
+                                    .arg(alertSuffix);
+    }
     return result;
 }
 
@@ -1335,6 +2007,15 @@ QImage ProtoboardAnalyzer::renderComponentsOverlay(const QVector<ComponentRecord
 {
     if (m_originalMat.empty()) {
         return QImage();
+    }
+    if (!m_boardDetected && !components.isEmpty()) {
+        cv::Rect fbRect;
+        std::vector<cv::Point2f> fbQuad;
+        if (detectProtoboardByHoleGrid(fbRect, fbQuad)) {
+            m_boardDetected = true;
+            m_detectedBoardRect = QRect(fbRect.x, fbRect.y, fbRect.width, fbRect.height);
+            m_detectedBoardQuad = fbQuad;
+        }
     }
     m_annotatedMat = m_originalMat.clone();
     drawAnnotationsOnMat(m_annotatedMat, components, bannerText, highlightIndex);

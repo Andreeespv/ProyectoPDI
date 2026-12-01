@@ -21,6 +21,7 @@
 #include <QPixmap>
 #include <QResizeEvent>
 #include <QSet>
+#include <QStandardPaths>
 #include <QTableWidgetItem>
 #include <QToolTip>
 #include <QUrl>
@@ -682,13 +683,20 @@ void MainWindow::runLivePreviewIfEnabled()
 
     int boxId = std::max(1, currentBoxId());
     m_livePreviewResult = m_analyzer.analyzeBoard(boxId, -1);
-    m_lastBannerText = QString("COMPONENTES: %1 | CONEXIONES: %2")
+    if (!m_livePreviewResult.boardDetected) {
+        m_lastBannerText = "SIN PROTOBOARD DETECTADA";
+        onQueryFilterChanged();
+        statusBar()->showMessage("No se detectó ninguna protoboard en la imagen cargada.");
+        return;
+    }
+
+    m_lastBannerText = QString("PROTOBOARD DETECTADA | COMPONENTES: %1 | CONEXIONES: %2")
                            .arg(m_livePreviewResult.detectedComponents.size())
                            .arg(m_livePreviewResult.detectedConnections.size());
 
     onQueryFilterChanged();
     statusBar()->showMessage(
-        QString("Detectados: %1 componentes y %2 conexiones. Pulse 'Analizar' para guardar en la caja.")
+        QString("Protoboard detectada: %1 componentes y %2 conexiones. Pulse 'Analizar' para guardar en la caja.")
             .arg(m_livePreviewResult.detectedComponents.size())
             .arg(m_livePreviewResult.detectedConnections.size())
     );
@@ -763,8 +771,12 @@ void MainWindow::onBoxSelectionChanged(int index)
 
 void MainWindow::onLoadPhoto()
 {
+    QString defaultDocs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (defaultDocs.isEmpty()) {
+        defaultDocs = QDir::homePath();
+    }
     const QString startDir = m_currentImagePath.isEmpty()
-                                 ? QDir::homePath()
+                                 ? defaultDocs
                                  : QFileInfo(m_currentImagePath).absolutePath();
     const QString filePath = QFileDialog::getOpenFileName(
         this, "Seleccionar Fotografía de Protoboard", startDir,
@@ -796,6 +808,15 @@ void MainWindow::onAnalyzeBoard()
     pdi::AnalysisResult result = m_analyzer.analyzeBoard(boxId, -1);
     if (!result.success) {
         QMessageBox::warning(this, "Error de Análisis", result.summaryMessage);
+        return;
+    }
+
+    if (!result.boardDetected) {
+        m_livePreviewResult = result;
+        m_lastBannerText = "SIN PROTOBOARD DETECTADA";
+        onQueryFilterChanged();
+        QMessageBox::information(this, "Protoboard No Detectada",
+                                 "No se detectó ninguna protoboard válida en la imagen seleccionada.");
         return;
     }
 

@@ -77,19 +77,29 @@ public:
     QImage getOriginalQImage() const;
     bool saveAnnotatedImage(const QString& filePath) const;
     bool hasImage() const;
+    bool isProtoboardDetected() const { return m_boardDetected; }
+    QRect detectedProtoboardRect() const { return m_detectedBoardRect; }
 
     static QImage cvMatToQImage(const cv::Mat& mat);
 
 private:
     void parseDataYaml(const QString& yamlPath);
+    static QStringList parseOnnxMetadataClassNames(const QByteArray& onnxBytes);
     void generateDefaultRoboflowSamples(const QString& baseDir);
     QString findMatchingYoloLabelFile(const QString& imagePath) const;
+
+    bool detectProtoboardByHoleGrid(cv::Rect& outBoardRect, std::vector<cv::Point2f>& outQuad) const;
+    bool isComponentInsideProtoboard(const cv::Rect& compBox,
+                                     const QString& className,
+                                     const std::vector<cv::Rect>& detectedLegs) const;
+    QString mapBoardPointToGridPin(int x, int y, int imgW, int imgH) const;
 
     bool analyzeWithOnnxModel(int boxId, int photoId, AnalysisResult& outResult);
     bool analyzeWithRoboflowYoloLabels(const QString& labelFile, int boxId, int photoId, AnalysisResult& outResult);
     bool analyzeWithClassicalVision(int boxId, int photoId, AnalysisResult& outResult);
 
-    void assignComponentPins(ComponentRecord& comp, int imgW, int imgH) const;
+    void assignComponentPins(ComponentRecord& comp, int imgW, int imgH,
+                             const std::vector<cv::Rect>& detectedLegs = {}) const;
     void drawAnnotationsOnMat(cv::Mat& canvas,
                               const QVector<ComponentRecord>& components,
                               const QString& bannerText,
@@ -104,6 +114,11 @@ private:
     QString m_datasetDir;
     QString m_onnxModelPath;
     QStringList m_classNames;
+    QStringList m_onnxClassNames;
+
+    bool m_boardDetected = false;
+    QRect m_detectedBoardRect;
+    std::vector<cv::Point2f> m_detectedBoardQuad;
 
     cv::dnn::Net m_onnxNet;
     bool m_onnxLoaded = false;

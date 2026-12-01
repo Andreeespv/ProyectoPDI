@@ -159,14 +159,22 @@ set(CMAKE_MAKEFILE_OUTPUTS
 
 # Byproducts of CMake generate step:
 set(CMAKE_MAKEFILE_PRODUCTS
+  "CMakeFiles/ProtoboardCore_autogen.dir/AutogenInfo.json"
   "CMakeFiles/ProtoboardAnalyzer_autogen.dir/AutogenInfo.json"
+  "CMakeFiles/ProtoboardTests_autogen.dir/AutogenInfo.json"
   ".qt/QtDeploySupport.cmake"
   "CMakeFiles/CMakeDirectoryInformation.cmake"
   )
 
 # Dependency information for all targets:
 set(CMAKE_DEPEND_INFO_FILES
+  "CMakeFiles/ProtoboardCore.dir/DependInfo.cmake"
   "CMakeFiles/ProtoboardAnalyzer.dir/DependInfo.cmake"
+  "CMakeFiles/ProtoboardTests.dir/DependInfo.cmake"
+  "CMakeFiles/ProtoboardCore_autogen_timestamp_deps.dir/DependInfo.cmake"
+  "CMakeFiles/ProtoboardCore_autogen.dir/DependInfo.cmake"
   "CMakeFiles/ProtoboardAnalyzer_autogen_timestamp_deps.dir/DependInfo.cmake"
   "CMakeFiles/ProtoboardAnalyzer_autogen.dir/DependInfo.cmake"
+  "CMakeFiles/ProtoboardTests_autogen_timestamp_deps.dir/DependInfo.cmake"
+  "CMakeFiles/ProtoboardTests_autogen.dir/DependInfo.cmake"
   )

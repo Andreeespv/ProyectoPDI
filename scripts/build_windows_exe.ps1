@@ -100,13 +100,15 @@ if ($VcRedist) {
     Copy-Item $VcRedist.FullName -Destination $DistDir -Force
 }
 
-# Incluir modelo entrenado best.onnx, configuración data.yaml y circuitos de validación
+# Incluir modelo entrenado best.onnx (raíz y carpeta dataset), configuración data.yaml y circuitos de validación
 $DistDataset = Join-Path $DistDir "dataset\roboflow_breadboard"
 New-Item -ItemType Directory -Force -Path $DistDataset | Out-Null
-Copy-Item "dataset\roboflow_breadboard\data.yaml" -Destination $DistDataset
-Copy-Item "dataset\roboflow_breadboard\best.onnx" -Destination $DistDataset
-Copy-Item "dataset\roboflow_breadboard\README.dataset.txt" -Destination $DistDataset
-Copy-Item -Recurse "dataset\roboflow_breadboard\valid" -Destination (Join-Path $DistDataset "valid")
+$BestOnnxSrc = if (Test-Path "best.onnx") { "best.onnx" } else { "dataset\roboflow_breadboard\best.onnx" }
+Copy-Item $BestOnnxSrc -Destination (Join-Path $DistDir "best.onnx") -Force
+Copy-Item $BestOnnxSrc -Destination (Join-Path $DistDataset "best.onnx") -Force
+Copy-Item "dataset\roboflow_breadboard\data.yaml" -Destination $DistDataset -Force
+Copy-Item "dataset\roboflow_breadboard\README.dataset.txt" -Destination $DistDataset -Force
+Copy-Item -Recurse "dataset\roboflow_breadboard\valid" -Destination (Join-Path $DistDataset "valid") -Force
 
 New-Item -ItemType Directory -Force -Path (Join-Path $DistDir "Resultados") | Out-Null
 if (Test-Path "MANUAL_USUARIO.md") {
