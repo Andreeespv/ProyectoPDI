@@ -28,6 +28,8 @@ add_library(ProtoboardCore STATIC
     src/database/DatabaseManager.cpp
     src/vision/ProtoboardAnalyzer.h
     src/vision/ProtoboardAnalyzer.cpp
+    src/vision/BoardCalibrator.h
+    src/vision/BoardCalibrator.cpp
 )
 
 target_include_directories(ProtoboardCore PUBLIC
@@ -47,6 +49,8 @@ add_executable(${PROJECT_NAME} WIN32
     src/main.cpp
     src/ui/GridCalibrationDialog.h
     src/ui/GridCalibrationDialog.cpp
+    src/ui/CornerAdjustDialog.h
+    src/ui/CornerAdjustDialog.cpp
     src/ui/MainWindow.h
     src/ui/MainWindow.cpp
     src/ui/MainWindow.ui
@@ -66,3 +70,21 @@ target_link_libraries(ProtoboardTests PRIVATE
     ProtoboardCore
 )
 add_test(NAME ProtoboardPipelineTests COMMAND ProtoboardTests)
+
+# Herramienta de validación de la calibración geométrica (opcional): -DPDI_BUILD_TESTS=ON
+# Uso: test_calibracion <dir_salida> <imagen>[@x,y,w,h] ... -> guarda las 4 etapas por imagen
+option(PDI_BUILD_TESTS "Compilar herramientas de validacion adicionales" OFF)
+if(PDI_BUILD_TESTS)
+    add_executable(test_calibracion tests/test_calibracion.cpp)
+    target_link_libraries(test_calibracion PRIVATE ProtoboardCore)
+
+    # Capturas de la GUI de calibración sin interacción (QT_QPA_PLATFORM=offscreen)
+    add_executable(test_gui_calibracion
+        tests/test_gui_calibracion.cpp
+        src/ui/GridCalibrationDialog.h
+        src/ui/GridCalibrationDialog.cpp
+        src/ui/CornerAdjustDialog.h
+        src/ui/CornerAdjustDialog.cpp
+    )
+    target_link_libraries(test_gui_calibracion PRIVATE ProtoboardCore Qt6::Widgets)
+endif()

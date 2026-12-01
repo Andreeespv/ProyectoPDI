@@ -1,4 +1,5 @@
 #include "ui/GridCalibrationDialog.h"
+#include "ui/CornerAdjustDialog.h"
 
 #include <QCursor>
 #include <QEvent>
@@ -50,16 +51,23 @@ void GridCalibrationDialog::setupUi()
         "border: 1px solid #bfbfbf; padding: 4px 8px;"
     );
 
-    m_chkSimulatePerspective = new QCheckBox(
-        "Simular captura con perspectiva (Homografía 3x3)"
-    );
-    m_chkSimulatePerspective->setChecked(true);
+    m_lblSummaryBanner->setWordWrap(true);
+
+    m_chkSimulatePerspective = new QCheckBox("Simular perspectiva (demostración)");
+    m_chkSimulatePerspective->setToolTip(
+        "Deforma la foto con una perspectiva artificial y muestra cómo el sistema\n"
+        "detecta la placa y la corrige por sí solo. Desmarcado = foto real.");
+    m_chkSimulatePerspective->setChecked(false);
+
+    m_btnAdjustCorners = new QPushButton("Ajustar esquinas...");
+    m_btnAdjustCorners->setToolTip("Corregir manualmente el contorno de la placa (Etapa 1)");
 
     m_btnRecalculate = new QPushButton("Recalcular");
 
     topBarLayout->addWidget(m_lblSummaryBanner, 1);
     topBarLayout->addSpacing(8);
     topBarLayout->addWidget(m_chkSimulatePerspective);
+    topBarLayout->addWidget(m_btnAdjustCorners);
     topBarLayout->addWidget(m_btnRecalculate);
     mainLayout->addLayout(topBarLayout);
 
@@ -85,7 +93,7 @@ void GridCalibrationDialog::setupUi()
         lay->addWidget(outLbl);
     };
 
-    auto* grp1 = new QGroupBox("1. Esquinas Fiduciales (P1-P4)");
+    auto* grp1 = new QGroupBox("1. Contorno de la Placa (P1-P4)");
     setupClickableQuad(grp1, m_quadStep1, "Etapa 1");
 
     auto* grp2 = new QGroupBox("2. Rectificación por Homografía");
@@ -94,7 +102,7 @@ void GridCalibrationDialog::setupUi()
     auto* grp3 = new QGroupBox("3. Segmentación Morfológica de Pines");
     setupClickableQuad(grp3, m_quadStep3, "Etapa 3");
 
-    auto* grp4 = new QGroupBox("4. Grilla Lógica (A-J, 1-35) y Nodos");
+    auto* grp4 = new QGroupBox("4. Grilla Lógica Ajustada a los Agujeros");
     setupClickableQuad(grp4, m_quadStep4, "Etapa 4");
 
     quadGrid->addWidget(grp1, 0, 0);
@@ -132,8 +140,10 @@ void GridCalibrationDialog::setupUi()
     m_tabWidget->addTab(
         createSinglePage(
             m_fullStep1,
-            "<b>Etapa 1 - Detección de Esquinas:</b> "
-            "Identificación de los 4 vértices exteriores (P1..P4) de la protoboard."
+            "<b>Etapa 1 - Contorno de la placa:</b> "
+            "la red periódica de agujeros (celeste) siembra una segmentación GrabCut del plástico "
+            "y se ajusta una recta a cada borde (amarillo, P1..P4). Si no queda bien, use "
+            "<i>Ajustar esquinas...</i>"
         ),
         "1. Perspectiva"
     );
@@ -142,7 +152,8 @@ void GridCalibrationDialog::setupUi()
         createSinglePage(
             m_fullStep2,
             "<b>Etapa 2 - Homografía Planar:</b> "
-            "Cálculo de la matriz proyectiva H (3x3) y rectificación métrica (paso 2.54 mm)."
+            "matriz H (3x3) desde las 4 esquinas, refinada con las esquinas de la grilla detectada "
+            "(A1, A-N, J-N, J1). La regla superior marca el paso real de 2,54 mm."
         ),
         "2. Rectificación"
     );
@@ -150,8 +161,9 @@ void GridCalibrationDialog::setupUi()
     m_tabWidget->addTab(
         createSinglePage(
             m_fullStep3,
-            "<b>Etapa 3 - Detección de Pines:</b> "
-            "Transformación morfológica Black-Hat y localización de cavidades."
+            "<b>Etapa 3 - Detección de Agujeros:</b> "
+            "Black-Hat con kernel adaptado al paso; verde = agujeros que forman la red periódica, "
+            "rojo = descartados (ruido, textura, bordes)."
         ),
         "3. Pines"
     );
@@ -160,7 +172,9 @@ void GridCalibrationDialog::setupUi()
         createSinglePage(
             m_fullStep4,
             "<b>Etapa 4 - Grilla Lógica y Nodos:</b> "
-            "Mapeo de 35 columnas, 10 filas (A-E y F-J) y 4 rieles de alimentación."
+            "filas A-J, columnas y buses ajustados a los agujeros de la etapa 3 (canal central, "
+            "bandas de 5 filas y rectas por fila/columna). Círculo lleno = agujero detectado; "
+            "círculo vacío = agujero inferido (tapado por un componente)."
         ),
         "4. Grilla y Nodos"
     );
@@ -173,7 +187,7 @@ void GridCalibrationDialog::setupUi()
     rightGroup->setMaximumWidth(320);
     auto* rightLayout = new QVBoxLayout(rightGroup);
 
-    m_tableMetrics = new QTableWidget(10, 2, rightGroup);
+    m_tableMetrics = new QTableWidget(12, 2, rightGroup);
     m_tableMetrics->setHorizontalHeaderLabels({"Parámetro", "Valor"});
     m_tableMetrics->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     m_tableMetrics->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
@@ -197,7 +211,8 @@ void GridCalibrationDialog::setupUi()
         "<b>Referencias (Etapa 4):</b><br>"
         "- Verde (A-E): Pistas superiores<br>"
         "- Ámbar (F-J): Pistas inferiores<br>"
-        "- Rojo / Azul: Buses (+VCC / -GND)"
+        "- Rojo / Azul: Buses (+VCC / -GND)<br>"
+        "- Círculo vacío: agujero inferido (tapado)"
     );
     lblLegend->setWordWrap(true);
     lblLegend->setStyleSheet(
@@ -212,6 +227,8 @@ void GridCalibrationDialog::setupUi()
             this, &GridCalibrationDialog::onTogglePerspectiveSimulation);
     connect(m_btnRecalculate, &QPushButton::clicked,
             this, &GridCalibrationDialog::refreshCalibration);
+    connect(m_btnAdjustCorners, &QPushButton::clicked,
+            this, &GridCalibrationDialog::onAdjustCorners);
     connect(m_tabWidget, &QTabWidget::currentChanged,
             this, &GridCalibrationDialog::onTabChanged);
 }
@@ -258,19 +275,25 @@ void GridCalibrationDialog::refreshCalibration()
         m_tableMetrics->setItem(row, 1, new QTableWidgetItem(val));
     };
 
-    setRow(0, "Estado", m_lastResult.success ? "Calibrado" : "Error");
-    setRow(1, "Resolución Canónica", "800 x 500 px");
-    setRow(2, "Ángulo Corregido", QString::number(m_lastResult.rotationAngle_deg, 'f', 2) + "°");
-    setRow(3, "Paso Horiz. (dX)", QString("%1 px (2.54 mm)").arg(m_lastResult.pitchX_px, 0, 'f', 1));
-    setRow(4, "Paso Vert. (dY)", QString("%1 px (3.18 mm)").arg(m_lastResult.pitchY_px, 0, 'f', 1));
-    setRow(5, "Escala Métrica", QString("%1 px/mm").arg(m_lastResult.scale_px_per_mm, 0, 'f', 2));
-    setRow(6, "Pines Detectados", QString("%1 cavidades").arg(m_lastResult.detectedHolesCount));
-    setRow(7, "Grilla",
-           QString("%1 Cols x %2 Filas").arg(m_lastResult.columnsCount).arg(m_lastResult.rowsCount));
-    setRow(8, "Nodos Eléctricos",
-           QString("%1 pistas + 4 buses").arg(m_lastResult.columnsCount * 2));
-    setRow(9, "Error RMS",
-           QString("%1 px").arg(m_lastResult.rmsReprojectionError_px, 0, 'f', 2));
+    const auto& r = m_lastResult;
+    setRow(0, "Estado", !r.success ? "Error" : (r.gridFitted ? "Calibrado" : "Grilla no ajustada"));
+    setRow(1, "Esquinas", r.manualCorners ? "Manuales" : "Automáticas");
+    setRow(2, "Homografía", r.refinedByGrid ? "Refinada con la grilla" : "Desde las esquinas");
+    setRow(3, "Ángulo de la placa", QString::number(r.rotationAngle_deg, 'f', 1) + "°");
+    setRow(4, "Paso Horiz. (dX)", QString("%1 px (2.54 mm)").arg(r.pitchX_px, 0, 'f', 1));
+    setRow(5, "Paso Vert. (dY)", QString("%1 px (2.54 mm)").arg(r.pitchY_px, 0, 'f', 1));
+    setRow(6, "Escala Métrica", QString("%1 px/mm").arg(r.scale_px_per_mm, 0, 'f', 2));
+    setRow(7, "Agujeros Detectados", QString("%1 cavidades").arg(r.detectedHolesCount));
+    setRow(8, "Agujeros Asignados", QString("%1 de %2").arg(r.matchedHolesCount).arg(r.detectedHolesCount));
+    setRow(9, "Grilla", r.gridFitted ? QString("%1 Cols x %2 Filas").arg(r.columnsCount).arg(r.rowsCount)
+                                     : QString("No ajustada"));
+    setRow(10, "Nodos Eléctricos",
+           r.gridFitted ? QString("%1 pistas + %2 buses").arg(r.columnsCount * 2).arg(r.busRowsCount) : QString("-"));
+    setRow(11, "Error RMS", r.gridFitted ? QString("%1 px").arg(r.rmsReprojectionError_px, 0, 'f', 2) : QString("-"));
+    if (!r.gridFitted && !r.gridFailReason.isEmpty()) {
+        m_tableMetrics->item(9, 1)->setToolTip(r.gridFailReason);
+    }
+    m_btnAdjustCorners->setEnabled(!m_chkSimulatePerspective->isChecked() && m_analyzer->hasImage());
 
     m_txtHomography->setPlainText(m_lastResult.homographyMatrixStr);
 
@@ -280,6 +303,32 @@ void GridCalibrationDialog::refreshCalibration()
 void GridCalibrationDialog::onTogglePerspectiveSimulation(bool /*checked*/)
 {
     refreshCalibration();
+}
+
+void GridCalibrationDialog::onAdjustCorners()
+{
+    if (!m_analyzer || !m_analyzer->hasImage()) {
+        return;
+    }
+    QVector<QPointF> corners = m_analyzer->currentBoardCorners();
+    const QImage image = m_analyzer->getOriginalQImage();
+    if (corners.size() != 4) {
+        const double w = image.width(), h = image.height();
+        corners = {QPointF(0.1 * w, 0.1 * h), QPointF(0.9 * w, 0.1 * h), QPointF(0.9 * w, 0.9 * h),
+                   QPointF(0.1 * w, 0.9 * h)};
+    }
+
+    CornerAdjustDialog dlg(image, corners, m_analyzer->hasManualBoardCorners(), this);
+    if (dlg.exec() != QDialog::Accepted) {
+        return;
+    }
+    if (dlg.resetToAutomatic()) {
+        m_analyzer->clearManualBoardCorners();
+    } else {
+        m_analyzer->setManualBoardCorners(dlg.corners());
+    }
+    refreshCalibration();
+    emit boardCornersChanged();
 }
 
 void GridCalibrationDialog::onTabChanged(int /*index*/)

@@ -96,6 +96,12 @@ MainWindow::MainWindow(QWidget* parent)
     m_calibrationDialog->setWindowFlags(Qt::Window);
     m_calibrationDialog->setWindowTitle("Diagnóstico de Grilla y Calibración Geométrica (Homografía)");
     m_calibrationDialog->resize(1080, 680);
+    // Al corregir las esquinas de la placa, el mapeo de pines usa la nueva grilla
+    connect(m_calibrationDialog, &pdi::GridCalibrationDialog::boardCornersChanged, this, [this]() {
+        runLivePreviewIfEnabled();
+        statusBar()->showMessage("Esquinas de la placa actualizadas: los pines se mapean con la nueva grilla. "
+                                 "Pulse 'Analizar' para guardar el resultado.");
+    });
 
     if (!m_db.initialize()) {
         QMessageBox::critical(this, "Error de Base de Datos",

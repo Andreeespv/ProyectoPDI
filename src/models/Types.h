@@ -2,6 +2,7 @@
 
 #include <QImage>
 #include <QPoint>
+#include <QPointF>
 #include <QRect>
 #include <QString>
 #include <QStringList>
@@ -144,6 +145,16 @@ struct GridCalibrationResult {
     double rmsReprojectionError_px = 0.0;
     QString homographyMatrixStr;
     QString statusSummary;
+
+    // Calibración real ajustada a los agujeros detectados
+    bool gridFitted = false;        // la grilla lógica se ajustó a los agujeros (etapa 4)
+    bool manualCorners = false;     // esquinas de la placa definidas por el usuario
+    bool refinedByGrid = false;     // homografía corregida con las esquinas de la grilla
+    QString cornersMethod;          // cómo se obtuvieron las esquinas (etapa 1)
+    QString gridFailReason;         // motivo si la grilla no se pudo ajustar
+    int busRowsCount = 0;           // rieles de alimentación encontrados (0..4)
+    int matchedHolesCount = 0;      // agujeros explicados por la grilla ajustada
+    QVector<QPointF> boardCorners;  // P1..P4 en la foto original
 
     QImage step1PerspectiveInput;   // Etapa 1: Captura con detección de bordes/esquinas de la placa
     QImage step2RectifiedBoard;     // Etapa 2: Imagen rectificada mediante Homografía y reglas métricas

@@ -558,7 +558,52 @@ bool ProtoboardAnalyzer::loadImage(const QString& filePath)
     m_boardDetected = false;
     m_detectedBoardRect = QRect();
     m_detectedBoardQuad.clear();
+    m_manualCorners.clear();
+    invalidateCalibration();
     return true;
+}
+
+void ProtoboardAnalyzer::invalidateCalibration()
+{
+    m_calibrationReady = false;
+    m_calibration = BoardCalibration();
+}
+
+void ProtoboardAnalyzer::setManualBoardCorners(const QVector<QPointF>& corners)
+{
+    if (corners.size() != 4) {
+        return;
+    }
+    m_manualCorners.clear();
+    for (const QPointF& p : corners) {
+        m_manualCorners.emplace_back(static_cast<float>(p.x()), static_cast<float>(p.y()));
+    }
+    invalidateCalibration();
+}
+
+void ProtoboardAnalyzer::clearManualBoardCorners()
+{
+    m_manualCorners.clear();
+    invalidateCalibration();
+}
+
+const BoardCalibration& ProtoboardAnalyzer::boardCalibration() const
+{
+    if (!m_calibrationReady && !m_originalMat.empty()) {
+        m_calibration = BoardCalibrator::calibrate(m_originalMat, m_manualCorners);
+        m_calibrationReady = true;
+    }
+    return m_calibration;
+}
+
+QVector<QPointF> ProtoboardAnalyzer::currentBoardCorners() const
+{
+    QVector<QPointF> out;
+    const BoardCalibration& cal = boardCalibration();
+    for (const auto& p : cal.quad) {
+        out.append(QPointF(p.x, p.y));
+    }
+    return out;
 }
 
 void ProtoboardAnalyzer::generateDemoBoard()
@@ -614,6 +659,8 @@ void ProtoboardAnalyzer::generateDemoBoard()
 
     m_currentImagePath = "DEMO_SYNTHETIC_BOARD";
     m_annotatedMat = m_originalMat.clone();
+    m_manualCorners.clear();
+    invalidateCalibration();
     m_boardDetected = true;
     m_detectedBoardRect = QRect(0, 0, m_originalMat.cols, m_originalMat.rows);
     m_detectedBoardQuad = {
@@ -633,6 +680,21 @@ bool ProtoboardAnalyzer::detectProtoboardByHoleGrid(cv::Rect& outBoardRect,
 
     const int origW = m_originalMat.cols;
     const int origH = m_originalMat.rows;
+
+    // Calibración geométrica real (contorno detectado o esquinas manuales del usuario): si la
+    // grilla se ajustó a los agujeros, su contorno es la región más precisa de la placa.
+    {
+        const BoardCalibration& cal = boardCalibration();
+        if (cal.valid && cal.lattice.valid && cal.quad.size() == 4) {
+            const cv::Rect r = cv::boundingRect(cal.quad) & cv::Rect(0, 0, origW, origH);
+            if (r.area() > 0) {
+                outBoardRect = r;
+                outQuad = cal.quad;
+                return true;
+            }
+        }
+    }
+
     const int workW = 800;
     const int workH = std::max(200, static_cast<int>(std::round(static_cast<double>(origH) * workW / origW)));
 
@@ -846,6 +908,18 @@ bool ProtoboardAnalyzer::isComponentInsideProtoboard(const cv::Rect& compBox,
 
 QString ProtoboardAnalyzer::mapBoardPointToGridPin(int x, int y, int imgW, int imgH) const
 {
+    // 1. Grilla real ajustada a los agujeros detectados (homografía + agujero más cercano)
+    if (!m_originalMat.empty() && imgW == m_originalMat.cols && imgH == m_originalMat.rows) {
+        const BoardCalibration& cal = boardCalibration();
+        if (cal.valid && cal.lattice.valid) {
+            const LatticeHit hit = cal.mapImagePoint(cv::Point2f(static_cast<float>(x), static_cast<float>(y)));
+            if (hit.valid) {
+                return QString::fromStdString(hit.hole);
+            }
+        }
+    }
+
+    // 2. Respaldo: rectángulo de la placa estirado al modelo canónico 800x500
     if (!m_boardDetected || m_detectedBoardRect.isEmpty()) {
         return mapPointToGridPin(x, y, imgW, imgH);
     }
@@ -1064,6 +1138,46 @@ void ProtoboardAnalyzer::assignComponentPins(ComponentRecord& comp, int imgW, in
     const QRect& box = comp.boundingBox;
 
     if (isIntegratedCircuitType(comp.type)) {
+        // Con la grilla real: columnas cuyo eje cae dentro del cuerpo del IC (en la placa rectificada)
+        if (!m_originalMat.empty() && imgW == m_originalMat.cols && imgH == m_originalMat.rows) {
+            const BoardCalibration& cal = boardCalibration();
+            if (cal.valid && cal.lattice.valid) {
+                const HoleLattice& L = cal.lattice;
+                const std::vector<cv::Point2f> corners = {
+                    cv::Point2f(static_cast<float>(box.left()), static_cast<float>(box.top())),
+                    cv::Point2f(static_cast<float>(box.right()), static_cast<float>(box.top())),
+                    cv::Point2f(static_cast<float>(box.right()), static_cast<float>(box.bottom())),
+                    cv::Point2f(static_cast<float>(box.left()), static_cast<float>(box.bottom()))};
+                std::vector<cv::Point2f> rc;
+                cv::perspectiveTransform(corners, rc, cal.H);
+                const cv::Rect2f rr = cv::boundingRect(rc);
+                const double margin = 0.2 * L.pitchX;
+                int first = -1, last = -1, nearest = 0;
+                double nearestD = 1e18;
+                for (int c = 0; c < L.numCols; ++c) {
+                    const double cx = 0.5 * (L.node(4, c).x + L.node(5, c).x);
+                    if (cx >= rr.x + margin && cx <= rr.x + rr.width - margin) {
+                        if (first < 0) first = c;
+                        last = c;
+                    }
+                    const double d = std::abs(cx - (rr.x + rr.width * 0.5));
+                    if (d < nearestD) {
+                        nearestD = d;
+                        nearest = c;
+                    }
+                }
+                if (first < 0) first = last = nearest;
+                if (first == last) {
+                    comp.pinA = QString("E%1").arg(first + 1);
+                    comp.pinB = QString("F%1").arg(first + 1);
+                } else {
+                    comp.pinA = QString("E%1..E%2").arg(first + 1).arg(last + 1);
+                    comp.pinB = QString("F%1..F%2").arg(first + 1).arg(last + 1);
+                }
+                return;
+            }
+        }
+
         double normX1 = box.x() + 7;
         double normX2 = box.x() + box.width() - 7;
         if (m_boardDetected && !m_detectedBoardRect.isEmpty()) {
@@ -2248,313 +2362,100 @@ bool ProtoboardAnalyzer::detectBreadboardQuad(const cv::Mat& bgr, std::vector<cv
 
 GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspective)
 {
-    GridCalibrationResult cal;
+    GridCalibrationResult res;
     if (m_originalMat.empty()) {
         generateDemoBoard();
     }
 
-    const int W = 800;
-    const int H = 500;
-    cv::Mat baseBoard;
-    cv::resize(m_originalMat, baseBoard, cv::Size(W, H), 0, 0, cv::INTER_LINEAR);
-
-    const std::vector<cv::Point2f> canonicalCorners = {
-        cv::Point2f(0.0f, 0.0f),
-        cv::Point2f(static_cast<float>(W - 1), 0.0f),
-        cv::Point2f(static_cast<float>(W - 1), static_cast<float>(H - 1)),
-        cv::Point2f(0.0f, static_cast<float>(H - 1))
-    };
-
-    std::vector<cv::Point2f> detectedQuad;
-    cv::Mat step1Vis;
-    cv::Mat rectifiedMat;
-    cv::Mat homography;
-
+    // Entrada: la foto real, o (modo demostración) la foto deformada con una perspectiva simulada
+    // para mostrar que el sistema la detecta y la corrige por sí solo.
+    cv::Mat input = m_originalMat;
+    BoardCalibration simulated;
+    const BoardCalibration* cal = nullptr;
     if (simulatePerspective) {
-        detectedQuad = {
-            cv::Point2f(68.0f, 52.0f),
-            cv::Point2f(738.0f, 28.0f),
-            cv::Point2f(768.0f, 468.0f),
-            cv::Point2f(34.0f, 442.0f)
-        };
-
-        cv::Mat H_sim = cv::getPerspectiveTransform(canonicalCorners, detectedQuad);
-        step1Vis = cv::Mat(H, W, CV_8UC3, cv::Scalar(34, 37, 42));
-
-        for (int gx = 0; gx < W; gx += 40) {
-            cv::line(step1Vis, cv::Point(gx, 0), cv::Point(gx, H), cv::Scalar(46, 50, 56), 1);
-        }
-        for (int gy = 0; gy < H; gy += 40) {
-            cv::line(step1Vis, cv::Point(0, gy), cv::Point(W, gy), cv::Scalar(46, 50, 56), 1);
-        }
-
-        cv::warpPerspective(baseBoard, step1Vis, H_sim, cv::Size(W, H),
+        const int W = 1000;
+        const int H = std::max(300, static_cast<int>(std::round(W * static_cast<double>(m_originalMat.rows) /
+                                                                 std::max(1, m_originalMat.cols))));
+        const std::vector<cv::Point2f> src = {
+            cv::Point2f(0.0f, 0.0f), cv::Point2f(static_cast<float>(m_originalMat.cols - 1), 0.0f),
+            cv::Point2f(static_cast<float>(m_originalMat.cols - 1), static_cast<float>(m_originalMat.rows - 1)),
+            cv::Point2f(0.0f, static_cast<float>(m_originalMat.rows - 1))};
+        const std::vector<cv::Point2f> dst = {
+            cv::Point2f(0.085f * W, 0.10f * H), cv::Point2f(0.92f * W, 0.05f * H),
+            cv::Point2f(0.96f * W, 0.94f * H), cv::Point2f(0.04f * W, 0.88f * H)};
+        cv::Mat sim(H, W, CV_8UC3, cv::Scalar(42, 37, 34));
+        cv::warpPerspective(m_originalMat, sim, cv::getPerspectiveTransform(src, dst), sim.size(),
                             cv::INTER_LINEAR, cv::BORDER_TRANSPARENT);
-
-        homography = cv::getPerspectiveTransform(detectedQuad, canonicalCorners);
-        cv::warpPerspective(step1Vis, rectifiedMat, homography, cv::Size(W, H), cv::INTER_LINEAR);
-
-        double dx = detectedQuad[1].x - detectedQuad[0].x;
-        double dy = detectedQuad[1].y - detectedQuad[0].y;
-        cal.rotationAngle_deg = std::atan2(dy, dx) * 180.0 / CV_PI;
+        input = sim;
+        simulated = BoardCalibrator::calibrate(input);
+        cal = &simulated;
     } else {
-        step1Vis = baseBoard.clone();
-        if (detectBreadboardQuad(baseBoard, detectedQuad)) {
-            homography = cv::getPerspectiveTransform(detectedQuad, canonicalCorners);
-            cv::warpPerspective(baseBoard, rectifiedMat, homography, cv::Size(W, H), cv::INTER_LINEAR);
-            double dx = detectedQuad[1].x - detectedQuad[0].x;
-            double dy = detectedQuad[1].y - detectedQuad[0].y;
-            cal.rotationAngle_deg = std::atan2(dy, dx) * 180.0 / CV_PI;
-        } else {
-            detectedQuad = {
-                cv::Point2f(8.0f, 8.0f),
-                cv::Point2f(static_cast<float>(W - 9), 8.0f),
-                cv::Point2f(static_cast<float>(W - 9), static_cast<float>(H - 9)),
-                cv::Point2f(8.0f, static_cast<float>(H - 9))
-            };
-            homography = cv::Mat::eye(3, 3, CV_64F);
-            rectifiedMat = baseBoard.clone();
-            cal.rotationAngle_deg = 0.0;
-        }
+        cal = &boardCalibration();
     }
 
-    const std::vector<std::string> cornerLabels = {
-        "P1 (Origen Sup-Izq)", "P2 (Sup-Der)", "P3 (Inf-Der)", "P4 (Inf-Izq)"
-    };
-    for (size_t i = 0; i < 4; ++i) {
-        cv::Point pA(static_cast<int>(detectedQuad[i].x), static_cast<int>(detectedQuad[i].y));
-        cv::Point pB(static_cast<int>(detectedQuad[(i + 1) % 4].x), static_cast<int>(detectedQuad[(i + 1) % 4].y));
-        cv::line(step1Vis, pA, pB, cv::Scalar(0, 215, 255), 2, cv::LINE_AA);
+    cv::Mat s1, s2, s3, s4;
+    BoardCalibrator::renderStages(input, *cal, s1, s2, s3, s4);
+
+    const HoleLattice& L = cal->lattice;
+    res.success = cal->valid;
+    res.gridFitted = L.valid;
+    res.manualCorners = cal->manual;
+    res.refinedByGrid = cal->refinedByGrid;
+    res.cornersMethod = QString::fromStdString(cal->method);
+    res.gridFailReason = QString::fromStdString(L.failReason);
+    res.detectedHolesCount = static_cast<int>(L.holes.size());
+    res.matchedHolesCount = L.matchedHoles;
+    res.columnsCount = L.valid ? L.numCols : 0;
+    res.rowsCount = L.valid ? 10 : 0;
+    for (bool b : L.busPresent) {
+        res.busRowsCount += (L.valid && b) ? 1 : 0;
     }
-    cv::line(step1Vis,
-             cv::Point(static_cast<int>(detectedQuad[0].x), static_cast<int>(detectedQuad[0].y)),
-             cv::Point(static_cast<int>(detectedQuad[2].x), static_cast<int>(detectedQuad[2].y)),
-             cv::Scalar(255, 180, 0), 1, cv::LINE_AA);
-    cv::line(step1Vis,
-             cv::Point(static_cast<int>(detectedQuad[1].x), static_cast<int>(detectedQuad[1].y)),
-             cv::Point(static_cast<int>(detectedQuad[3].x), static_cast<int>(detectedQuad[3].y)),
-             cv::Scalar(255, 180, 0), 1, cv::LINE_AA);
-
-    for (size_t i = 0; i < 4; ++i) {
-        cv::Point pt(static_cast<int>(detectedQuad[i].x), static_cast<int>(detectedQuad[i].y));
-        cv::circle(step1Vis, pt, 8, cv::Scalar(0, 0, 255), cv::FILLED, cv::LINE_AA);
-        cv::circle(step1Vis, pt, 11, cv::Scalar(255, 255, 255), 2, cv::LINE_AA);
-
-        int textX = std::clamp(pt.x - 20, 10, W - 185);
-        int textY = (i < 2) ? std::max(22, pt.y - 14) : std::min(H - 10, pt.y + 24);
-        cv::putText(step1Vis, cornerLabels[i], cv::Point(textX, textY),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(0, 255, 255), 2, cv::LINE_AA);
-        cv::putText(step1Vis, cornerLabels[i], cv::Point(textX, textY),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(20, 20, 20), 1, cv::LINE_AA);
-    }
-
-    cv::rectangle(step1Vis, cv::Rect(10, 8, 505, 26), cv::Scalar(25, 25, 25), cv::FILLED);
-    cv::putText(step1Vis,
-                QString("ETAPA 1: Contorno de Placa y Esquinas Fiduciales (Inclinacion: %1 deg)")
-                    .arg(cal.rotationAngle_deg, 0, 'f', 2)
-                    .toStdString(),
-                cv::Point(16, 26), cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(80, 230, 255), 1, cv::LINE_AA);
-
-    cv::Mat step2Vis = rectifiedMat.clone();
-    const double pitchX = 20.0;
-    const double pitchY = 25.0;
-    const double scalePxPerMm = pitchX / 2.54;
-
-    cv::rectangle(step2Vis, cv::Rect(0, 0, W, 32), cv::Scalar(35, 40, 48), cv::FILLED);
-    for (int x = 60; x <= 740; x += 20) {
-        int colIdx = (x - 60) / 20 + 1;
-        int tickH = (colIdx % 5 == 0) ? 12 : 6;
-        cv::line(step2Vis, cv::Point(x, 32 - tickH), cv::Point(x, 32), cv::Scalar(120, 220, 255), 1);
-        if (colIdx % 5 == 0 || colIdx == 1) {
-            double mm = (colIdx - 1) * 2.54;
-            std::string label = QString("%1mm").arg(mm, 0, 'f', 1).toStdString();
-            cv::putText(step2Vis, label, cv::Point(x - 14, 15),
-                        cv::FONT_HERSHEY_SIMPLEX, 0.34, cv::Scalar(220, 240, 255), 1, cv::LINE_AA);
-        }
-    }
-
-    cv::rectangle(step2Vis, cv::Rect(0, 32, 36, H - 32), cv::Scalar(35, 40, 48), cv::FILLED);
-    for (int y = 60; y < H; y += 25) {
-        cv::line(step2Vis, cv::Point(26, y), cv::Point(36, y), cv::Scalar(120, 220, 255), 1);
-        cv::putText(step2Vis, std::to_string(y), cv::Point(2, y + 4),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.32, cv::Scalar(200, 220, 240), 1, cv::LINE_AA);
-    }
-
-    cv::arrowedLine(step2Vis, cv::Point(60, 110), cv::Point(160, 110), cv::Scalar(0, 0, 255), 2, cv::LINE_AA, 0, 0.15);
-    cv::arrowedLine(step2Vis, cv::Point(60, 110), cv::Point(60, 210), cv::Scalar(0, 180, 0), 2, cv::LINE_AA, 0, 0.15);
-    cv::putText(step2Vis, "+X (10 pines = 25.4 mm)", cv::Point(75, 102),
-                cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(0, 0, 220), 1, cv::LINE_AA);
-    cv::putText(step2Vis, "+Y", cv::Point(40, 195),
-                cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(0, 150, 0), 1, cv::LINE_AA);
-
-    cv::rectangle(step2Vis, cv::Rect(44, H - 34, 520, 26), cv::Scalar(25, 25, 25), cv::FILLED);
-    cv::putText(step2Vis,
-                QString("ETAPA 2: Plano Rectificado por Homografia | Escala: %1 px/mm (Paso 2.54 mm)")
-                    .arg(scalePxPerMm, 0, 'f', 2)
-                    .toStdString(),
-                cv::Point(52, H - 16), cv::FONT_HERSHEY_SIMPLEX, 0.43, cv::Scalar(120, 255, 140), 1, cv::LINE_AA);
-
-    // Etapa 3: Segmentación morfológica Black-Hat y medición real del error RMS respecto a la grilla
-    cv::Mat grayRect, binaryHoles;
-    cv::cvtColor(rectifiedMat, grayRect, cv::COLOR_BGR2GRAY);
-    cv::Mat structElem = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(11, 11));
-    cv::Mat blackhat;
-    cv::morphologyEx(grayRect, blackhat, cv::MORPH_BLACKHAT, structElem);
-    cv::threshold(blackhat, binaryHoles, 32, 255, cv::THRESH_BINARY);
-
-    cv::Mat step3Vis;
-    cv::cvtColor(binaryHoles, step3Vis, cv::COLOR_GRAY2BGR);
-
-    std::vector<std::vector<cv::Point>> holeContours;
-    cv::findContours(binaryHoles, holeContours, cv::RETR_LIST, cv::CHAIN_APPROX_SIMPLE);
-
-    int detectedHoles = 0;
-    double sqErrorSum = 0.0;
-    int rmsSamples = 0;
-
-    for (const auto& hc : holeContours) {
-        double area = cv::contourArea(hc);
-        cv::Rect r = cv::boundingRect(hc);
-        double aspect = static_cast<double>(r.width) / std::max(1, r.height);
-        if (area >= 6.0 && area <= 105.0 && aspect >= 0.45 && aspect <= 2.2) {
-            cv::Moments m = cv::moments(hc);
-            if (m.m00 > 0) {
-                double cx = m.m10 / m.m00;
-                double cy = m.m01 / m.m00;
-                cv::circle(step3Vis, cv::Point(static_cast<int>(std::round(cx)), static_cast<int>(std::round(cy))),
-                           5, cv::Scalar(0, 255, 120), 1, cv::LINE_AA);
-                cv::circle(step3Vis, cv::Point(static_cast<int>(std::round(cx)), static_cast<int>(std::round(cy))),
-                           1, cv::Scalar(0, 200, 255), cv::FILLED);
-                ++detectedHoles;
-
-                // Calcular desviación al punto ideal de grilla si cae en filas A-E o F-J
-                if ((cy >= 100.0 && cy <= 220.0) || (cy >= 280.0 && cy <= 400.0)) {
-                    double idealX = 60.0 + std::clamp(std::round((cx - 60.0) / 20.0), 0.0, 34.0) * 20.0;
-                    double baseRowY = (cy < 250.0) ? 110.0 : 290.0;
-                    double idealY = baseRowY + std::clamp(std::round((cy - baseRowY) / 25.0), 0.0, 4.0) * 25.0;
-                    double d2 = (cx - idealX) * (cx - idealX) + (cy - idealY) * (cy - idealY);
-                    if (d2 < 25.0) {
-                        sqErrorSum += d2;
-                        ++rmsSamples;
-                    }
-                }
+    res.pitchX_px = L.pitchX;
+    res.pitchY_px = L.pitchY;
+    res.scale_px_per_mm = L.pitchX / 2.54;
+    res.rmsReprojectionError_px = L.rmsPx;
+    if (cal->quad.size() == 4) {
+        res.rotationAngle_deg = std::atan2(cal->quad[1].y - cal->quad[0].y, cal->quad[1].x - cal->quad[0].x) *
+                                180.0 / CV_PI;
+        if (!simulatePerspective) {
+            for (const auto& p : cal->quad) {
+                res.boardCorners.append(QPointF(p.x, p.y));
             }
         }
     }
 
-    cv::rectangle(step3Vis, cv::Rect(10, 8, 560, 26), cv::Scalar(20, 20, 20), cv::FILLED);
-    cv::putText(step3Vis,
-                QString("ETAPA 3: Segmentacion Black-Hat + Contornos | %1 Agujeros (Pines) Detectados")
-                    .arg(detectedHoles)
-                    .toStdString(),
-                cv::Point(16, 26), cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(0, 255, 160), 1, cv::LINE_AA);
-
-    cv::Mat step4Vis = rectifiedMat.clone();
-    cv::Mat overlay = step4Vis.clone();
-
-    const int numCols = 35;
-    const std::vector<int> topRowsY = {110, 135, 160, 185, 210};
-    const std::vector<char> topRowNames = {'A', 'B', 'C', 'D', 'E'};
-    const std::vector<int> botRowsY = {290, 315, 340, 365, 390};
-    const std::vector<char> botRowNames = {'F', 'G', 'H', 'I', 'J'};
-
-    cv::line(overlay, cv::Point(55, 55), cv::Point(745, 55), cv::Scalar(60, 60, 255), 3);
-    cv::line(overlay, cv::Point(55, 68), cv::Point(745, 68), cv::Scalar(255, 120, 40), 3);
-    cv::line(overlay, cv::Point(55, 432), cv::Point(745, 432), cv::Scalar(60, 60, 255), 3);
-    cv::line(overlay, cv::Point(55, 445), cv::Point(745, 445), cv::Scalar(255, 120, 40), 3);
-
-    for (int c = 0; c < numCols; ++c) {
-        int x = 60 + c * 20;
-        cv::line(overlay, cv::Point(x, 95), cv::Point(x, 405), cv::Scalar(200, 180, 0), 1);
-        cv::line(overlay, cv::Point(x, topRowsY.front()), cv::Point(x, topRowsY.back()),
-                 cv::Scalar(0, 210, 90), 3);
-        cv::line(overlay, cv::Point(x, botRowsY.front()), cv::Point(x, botRowsY.back()),
-                 cv::Scalar(230, 160, 0), 3);
-    }
-
-    for (size_t r = 0; r < topRowsY.size(); ++r) {
-        cv::line(overlay, cv::Point(50, topRowsY[r]), cv::Point(750, topRowsY[r]),
-                 cv::Scalar(180, 180, 60), 1);
-    }
-    for (size_t r = 0; r < botRowsY.size(); ++r) {
-        cv::line(overlay, cv::Point(50, botRowsY[r]), cv::Point(750, botRowsY[r]),
-                 cv::Scalar(180, 180, 60), 1);
-    }
-
-    cv::addWeighted(overlay, 0.45, step4Vis, 0.55, 0, step4Vis);
-
-    for (int c = 0; c < numCols; ++c) {
-        int x = 60 + c * 20;
-        for (int y : topRowsY) {
-            cv::circle(step4Vis, cv::Point(x, y), 3, cv::Scalar(0, 230, 60), cv::FILLED, cv::LINE_AA);
-        }
-        for (int y : botRowsY) {
-            cv::circle(step4Vis, cv::Point(x, y), 3, cv::Scalar(255, 190, 0), cv::FILLED, cv::LINE_AA);
-        }
-
-        int colNum = c + 1;
-        if (colNum == 1 || colNum % 2 == 0) {
-            cv::putText(step4Vis, std::to_string(colNum), cv::Point(x - 6, 255),
-                        cv::FONT_HERSHEY_SIMPLEX, 0.33, cv::Scalar(20, 20, 140), 1, cv::LINE_AA);
-        }
-    }
-
-    for (size_t r = 0; r < topRowsY.size(); ++r) {
-        std::string rowLbl(1, topRowNames[r]);
-        cv::putText(step4Vis, rowLbl, cv::Point(38, topRowsY[r] + 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(0, 110, 30), 2, cv::LINE_AA);
-        cv::putText(step4Vis, rowLbl, cv::Point(754, topRowsY[r] + 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(0, 110, 30), 2, cv::LINE_AA);
-    }
-    for (size_t r = 0; r < botRowsY.size(); ++r) {
-        std::string rowLbl(1, botRowNames[r]);
-        cv::putText(step4Vis, rowLbl, cv::Point(38, botRowsY[r] + 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(160, 90, 0), 2, cv::LINE_AA);
-        cv::putText(step4Vis, rowLbl, cv::Point(754, botRowsY[r] + 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(160, 90, 0), 2, cv::LINE_AA);
-    }
-
-    cv::putText(step4Vis, "BUS + (VCC)", cv::Point(645, 42),
-                cv::FONT_HERSHEY_SIMPLEX, 0.38, cv::Scalar(20, 20, 200), 1, cv::LINE_AA);
-    cv::putText(step4Vis, "BUS - (GND)", cv::Point(645, 86),
-                cv::FONT_HERSHEY_SIMPLEX, 0.38, cv::Scalar(200, 60, 20), 1, cv::LINE_AA);
-
-    cv::rectangle(step4Vis, cv::Rect(10, 8, 595, 26), cv::Scalar(25, 25, 25), cv::FILLED);
-    cv::putText(step4Vis,
-                "ETAPA 4: Grilla Calibrada (35 Cols x 10 Filas A-J + 4 Buses) y Nodos Electricos",
-                cv::Point(16, 26), cv::FONT_HERSHEY_SIMPLEX, 0.43, cv::Scalar(100, 240, 255), 1, cv::LINE_AA);
-
-    cal.success = true;
-    cal.detectedHolesCount = detectedHoles;
-    cal.columnsCount = numCols;
-    cal.rowsCount = static_cast<int>(topRowsY.size() + botRowsY.size());
-    cal.pitchX_px = pitchX;
-    cal.pitchY_px = pitchY;
-    cal.scale_px_per_mm = scalePxPerMm;
-    cal.rmsReprojectionError_px = (rmsSamples > 0)
-                                      ? std::sqrt(sqErrorSum / rmsSamples)
-                                      : (simulatePerspective ? 0.34 : 0.15);
-
     QString hStr;
-    for (int r = 0; r < 3; ++r) {
-        hStr += QString("[ %1,  %2,  %3 ]\n")
-                    .arg(homography.at<double>(r, 0), 8, 'f', 4)
-                    .arg(homography.at<double>(r, 1), 8, 'f', 4)
-                    .arg(homography.at<double>(r, 2), 8, 'f', 2);
+    if (!cal->H.empty()) {
+        for (int r = 0; r < 3; ++r) {
+            hStr += QString("[ %1,  %2,  %3 ]\n")
+                        .arg(cal->H.at<double>(r, 0), 9, 'f', 4)
+                        .arg(cal->H.at<double>(r, 1), 9, 'f', 4)
+                        .arg(cal->H.at<double>(r, 2), 9, 'f', 2);
+        }
     }
-    cal.homographyMatrixStr = hStr.trimmed();
-    cal.statusSummary = QString("Calibración Geométrica OK | %1 pines detectados | Grilla %2x%3 | Error RMS: %4 px")
-                            .arg(cal.detectedHolesCount)
-                            .arg(cal.columnsCount)
-                            .arg(cal.rowsCount)
-                            .arg(cal.rmsReprojectionError_px, 0, 'f', 2);
+    res.homographyMatrixStr = hStr.trimmed();
 
-    cal.step1PerspectiveInput = cvMatToQImage(step1Vis);
-    cal.step2RectifiedBoard = cvMatToQImage(step2Vis);
-    cal.step3HoleSegmentation = cvMatToQImage(step3Vis);
-    cal.step4GridAndNodesMap = cvMatToQImage(step4Vis);
+    const QString origin = cal->manual ? "Esquinas manuales" : "Esquinas automáticas";
+    if (L.valid) {
+        res.statusSummary = QString("%1 | Grilla ajustada: %2 cols x 10 filas + %3 buses | %4 de %5 agujeros "
+                                    "asignados | Error RMS: %6 px")
+                                .arg(origin)
+                                .arg(L.numCols)
+                                .arg(res.busRowsCount)
+                                .arg(L.matchedHoles)
+                                .arg(L.holes.size())
+                                .arg(L.rmsPx, 0, 'f', 2);
+    } else {
+        res.statusSummary = QString("%1 | No se pudo ajustar la grilla: %2. Use 'Ajustar esquinas...' para "
+                                    "corregir el contorno de la placa.")
+                                .arg(origin, res.gridFailReason);
+    }
 
-    return cal;
+    res.step1PerspectiveInput = cvMatToQImage(s1);
+    res.step2RectifiedBoard = cvMatToQImage(s2);
+    res.step3HoleSegmentation = cvMatToQImage(s3);
+    res.step4GridAndNodesMap = cvMatToQImage(s4);
+    return res;
 }
 
 QImage ProtoboardAnalyzer::getAnnotatedQImage() const
