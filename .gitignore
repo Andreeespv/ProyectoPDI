@@ -55,3 +55,9 @@ yolo11*.pt
 Thumbs.db
 *~
 *.swp
+
+# Directorios locales de entrenamiento, modelos y ejemplos de validación
+dataset/
+models/
+validacion/
+Electronics-Comps-in-Breadboard-1/

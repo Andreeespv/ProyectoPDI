@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMap>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
 #include <QTextStream>
@@ -37,6 +38,15 @@ cv::Scalar colorForClass(const QString& className)
     if (lower.contains("diode") || lower.contains("diodo")) {
         return cv::Scalar(185, 175, 0); // Cian oscuro
     }
+    if (lower.contains("potentiometer") || lower.contains("potenciometro") || lower.contains("potenciómetro")) {
+        return cv::Scalar(210, 140, 50); // Azul acero
+    }
+    if (lower.contains("button") || lower.contains("boton") || lower.contains("botón") || lower.contains("pulsador")) {
+        return cv::Scalar(80, 190, 220); // Ámbar
+    }
+    if (lower.contains("buzzer") || lower.contains("zumbador")) {
+        return cv::Scalar(150, 80, 210); // Magenta
+    }
     return cv::Scalar(45, 185, 55); // Verde (Cable Puente / otros)
 }
 
@@ -48,7 +58,10 @@ QString shortPrefixForClass(const QString& className)
     if (lower.contains("ic") || lower.contains("integrado")) return "U";
     if (lower.contains("capacitor") || lower.contains("condensador")) return "C";
     if (lower.contains("diode") || lower.contains("diodo")) return "D";
-    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente")) return "W";
+    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente") || lower.contains("line_area") || lower.contains("line area")) return "W";
+    if (lower.contains("potentiometer") || lower.contains("potenciometro") || lower.contains("potenciómetro")) return "RV";
+    if (lower.contains("button") || lower.contains("boton") || lower.contains("botón") || lower.contains("pulsador")) return "SW";
+    if (lower.contains("buzzer") || lower.contains("zumbador")) return "BZ";
     return "X";
 }
 
@@ -60,7 +73,10 @@ QString spanishTypeName(const QString& rawClassName)
     if (lower.contains("ic") || lower.contains("integrado")) return "Circuito Integrado";
     if (lower.contains("capacitor") || lower.contains("condensador")) return "Condensador";
     if (lower.contains("diode") || lower.contains("diodo")) return "Diodo";
-    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente")) return "Cable Puente";
+    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente") || lower.contains("line_area") || lower.contains("line area")) return "Cable Puente";
+    if (lower.contains("potentiometer") || lower.contains("potenciometro") || lower.contains("potenciómetro")) return "Potenciómetro";
+    if (lower.contains("button") || lower.contains("boton") || lower.contains("botón") || lower.contains("pulsador")) return "Pulsador";
+    if (lower.contains("buzzer") || lower.contains("zumbador")) return "Zumbador";
     return rawClassName.section('[', 0, 0).trimmed();
 }
 
@@ -265,7 +281,12 @@ bool ProtoboardAnalyzer::loadOnnxModel(const QString& customOnnxPath)
     if (!customOnnxPath.trimmed().isEmpty()) {
         candidates << customOnnxPath.trimmed();
     }
-    candidates << (QCoreApplication::applicationDirPath() + "/best.onnx")
+    candidates << (QDir::currentPath() + "/models/best.onnx")
+               << (QDir::currentPath() + "/../models/best.onnx")
+               << (QDir::currentPath() + "/../../models/best.onnx")
+               << (QCoreApplication::applicationDirPath() + "/models/best.onnx")
+               << (QCoreApplication::applicationDirPath() + "/../models/best.onnx")
+               << (QCoreApplication::applicationDirPath() + "/best.onnx")
                << (QDir::currentPath() + "/best.onnx")
                << (QDir::currentPath() + "/../best.onnx")
                << (QDir::currentPath() + "/../../best.onnx");
@@ -276,17 +297,34 @@ bool ProtoboardAnalyzer::loadOnnxModel(const QString& customOnnxPath)
                << (QDir::currentPath() + "/Resultados/best.onnx")
                << (QCoreApplication::applicationDirPath() + "/dataset/roboflow_breadboard/best.onnx");
 
+    const QStringList scriptCandidates = {
+        QDir::currentPath() + "/scripts/infer_onnx.py",
+        QDir::currentPath() + "/../scripts/infer_onnx.py",
+        QDir::currentPath() + "/../../scripts/infer_onnx.py",
+        QCoreApplication::applicationDirPath() + "/scripts/infer_onnx.py",
+        QCoreApplication::applicationDirPath() + "/../scripts/infer_onnx.py"
+    };
+    bool hasOrtScript = false;
+    for (const QString& sc : scriptCandidates) {
+        if (QFileInfo::exists(sc)) {
+            hasOrtScript = true;
+            break;
+        }
+    }
+
     for (const QString& path : candidates) {
         QFileInfo fi(path);
         if (!fi.exists() || fi.size() < 1024) {
             continue;
         }
+        QFile onnxFile(fi.absoluteFilePath());
+        if (!onnxFile.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const QByteArray onnxBytes = onnxFile.readAll();
+        const QStringList embeddedNames = parseOnnxMetadataClassNames(onnxBytes);
+
         try {
-            QFile onnxFile(fi.absoluteFilePath());
-            if (!onnxFile.open(QIODevice::ReadOnly)) {
-                continue;
-            }
-            const QByteArray onnxBytes = onnxFile.readAll();
             cv::dnn::Net net = cv::dnn::readNetFromONNX(
                 onnxBytes.constData(), static_cast<size_t>(onnxBytes.size())
             );
@@ -295,7 +333,6 @@ bool ProtoboardAnalyzer::loadOnnxModel(const QString& customOnnxPath)
                 net.setPreferableTarget(cv::dnn::DNN_TARGET_CPU);
                 m_onnxNet = net;
                 m_onnxModelPath = fi.absoluteFilePath();
-                const QStringList embeddedNames = parseOnnxMetadataClassNames(onnxBytes);
                 if (!embeddedNames.isEmpty()) {
                     m_onnxClassNames = embeddedNames;
                 }
@@ -303,7 +340,16 @@ bool ProtoboardAnalyzer::loadOnnxModel(const QString& customOnnxPath)
                 return true;
             }
         } catch (const cv::Exception&) {
-            // Intentar siguiente candidato si falla lectura ONNX
+            // En OpenCV 4.6.0 (WSL/Ubuntu 24.04) readNetFromONNX puede fallar; usar fallback ONNX Runtime
+            if (hasOrtScript) {
+                m_onnxNet = cv::dnn::Net();
+                m_onnxModelPath = fi.absoluteFilePath();
+                if (!embeddedNames.isEmpty()) {
+                    m_onnxClassNames = embeddedNames;
+                }
+                m_onnxLoaded = true;
+                return true;
+            }
         }
     }
 
@@ -1192,57 +1238,6 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
     cv::Mat letterboxed(inputSize, inputSize, CV_8UC3, cv::Scalar(114, 114, 114));
     resized.copyTo(letterboxed(cv::Rect(padX, padY, newW, newH)));
 
-    cv::Mat outTensor;
-    try {
-        cv::Mat blob = cv::dnn::blobFromImage(
-            letterboxed, 1.0 / 255.0, cv::Size(inputSize, inputSize), cv::Scalar(), true, false, CV_32F
-        );
-        m_onnxNet.setInput(blob);
-        outTensor = m_onnxNet.forward();
-    } catch (const cv::Exception&) {
-        return false;
-    }
-
-    cv::Mat detMat;
-    if (outTensor.dims == 3) {
-        int d1 = outTensor.size[1];
-        int d2 = outTensor.size[2];
-        cv::Mat raw(d1, d2, CV_32F, outTensor.ptr<float>());
-        if (d1 < d2) {
-            cv::transpose(raw, detMat); // [8400, 4 + nc]
-        } else {
-            detMat = raw.clone();
-        }
-    } else if (outTensor.dims == 2) {
-        if (outTensor.rows < outTensor.cols) {
-            cv::transpose(outTensor, detMat);
-        } else {
-            detMat = outTensor;
-        }
-    } else {
-        return false;
-    }
-
-    const int numCols = detMat.cols;
-    if (numCols < 5) {
-        return false;
-    }
-    const int numClasses = numCols - 4;
-    const QStringList& activeNames = (m_onnxClassNames.size() == numClasses)
-                                         ? m_onnxClassNames
-                                         : m_classNames;
-
-    int breadboardClassIdx = -1;
-    int legClassIdx = -1;
-    for (int c = 0; c < activeNames.size(); ++c) {
-        const QString nm = activeNames[c].toLower();
-        if (nm == "breadboard" || nm.contains("protoboard")) {
-            breadboardClassIdx = c;
-        } else if (nm.contains("leg") || nm.contains("pata") || nm.contains("pin")) {
-            legClassIdx = c;
-        }
-    }
-
     const float auxFloor = 0.18f; // Umbral auxiliar para detectar Breadboard y Component Leg con robustez
     const float compFloor = static_cast<float>(m_confidenceThreshold);
 
@@ -1255,64 +1250,222 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
     std::vector<cv::Rect> rawBoxes;
     std::vector<float> rawScores;
     std::vector<int> rawClassIds;
+    QStringList activeNames = !m_onnxClassNames.isEmpty() ? m_onnxClassNames : m_classNames;
+    bool usedOrtFallback = false;
 
-    auto decodeBox = [&](const float* rowPtr) -> cv::Rect {
-        float cx = rowPtr[0];
-        float cy = rowPtr[1];
-        float bw = rowPtr[2];
-        float bh = rowPtr[3];
-        if (cx <= 2.0f && cy <= 2.0f && bw <= 2.0f && bh <= 2.0f) {
-            cx *= inputSize;
-            cy *= inputSize;
-            bw *= inputSize;
-            bh *= inputSize;
+    cv::Mat outTensor;
+    bool dnnSuccess = false;
+    if (!m_onnxNet.empty()) {
+        try {
+            cv::Mat blob = cv::dnn::blobFromImage(
+                letterboxed, 1.0 / 255.0, cv::Size(inputSize, inputSize), cv::Scalar(), true, false, CV_32F
+            );
+            m_onnxNet.setInput(blob);
+            outTensor = m_onnxNet.forward();
+            dnnSuccess = !outTensor.empty();
+        } catch (const cv::Exception&) {
+            dnnSuccess = false;
         }
-        double x1 = (cx - bw * 0.5 - padX) / scale;
-        double y1 = (cy - bh * 0.5 - padY) / scale;
-        double x2 = (cx + bw * 0.5 - padX) / scale;
-        double y2 = (cy + bh * 0.5 - padY) / scale;
+    }
 
-        int ix1 = std::clamp(static_cast<int>(std::round(x1)), 0, origW - 1);
-        int iy1 = std::clamp(static_cast<int>(std::round(y1)), 0, origH - 1);
-        int ix2 = std::clamp(static_cast<int>(std::round(x2)), ix1 + 4, origW);
-        int iy2 = std::clamp(static_cast<int>(std::round(y2)), iy1 + 4, origH);
-        return cv::Rect(ix1, iy1, ix2 - ix1, iy2 - iy1);
-    };
-
-    for (int r = 0; r < detMat.rows; ++r) {
-        const float* rowPtr = detMat.ptr<float>(r);
-        int bestClass = 0;
-        float bestScore = rowPtr[4];
-        for (int c = 1; c < numClasses; ++c) {
-            if (rowPtr[4 + c] > bestScore) {
-                bestScore = rowPtr[4 + c];
-                bestClass = c;
+    if (dnnSuccess) {
+        cv::Mat detMat;
+        if (outTensor.dims == 3) {
+            int d1 = outTensor.size[1];
+            int d2 = outTensor.size[2];
+            cv::Mat raw(d1, d2, CV_32F, outTensor.ptr<float>());
+            if (d1 < d2) {
+                cv::transpose(raw, detMat); // [8400, 4 + nc]
+            } else {
+                detMat = raw.clone();
+            }
+        } else if (outTensor.dims == 2) {
+            if (outTensor.rows < outTensor.cols) {
+                cv::transpose(outTensor, detMat);
+            } else {
+                detMat = outTensor;
             }
         }
 
-        if (bestClass == breadboardClassIdx) {
-            if (bestScore >= auxFloor) {
-                boardCandBoxes.push_back(decodeBox(rowPtr));
-                boardCandScores.push_back(bestScore);
+        const int numCols = detMat.cols;
+        if (numCols >= 5) {
+            const int numClasses = numCols - 4;
+            if (m_onnxClassNames.size() == numClasses) {
+                activeNames = m_onnxClassNames;
+            } else if (m_classNames.size() == numClasses) {
+                activeNames = m_classNames;
             }
-            continue;
-        }
 
-        if (bestClass == legClassIdx) {
-            if (bestScore >= auxFloor) {
-                legCandBoxes.push_back(decodeBox(rowPtr));
-                legCandScores.push_back(bestScore);
+            int breadboardClassIdx = -1;
+            int legClassIdx = -1;
+            for (int c = 0; c < activeNames.size(); ++c) {
+                const QString nm = activeNames[c].toLower();
+                if (nm == "breadboard" || nm.contains("protoboard")) {
+                    breadboardClassIdx = c;
+                } else if (nm.contains("leg") || nm.contains("pata") || nm.contains("pin")) {
+                    legClassIdx = c;
+                }
             }
-            continue;
+
+            auto decodeBox = [&](const float* rowPtr) -> cv::Rect {
+                float cx = rowPtr[0];
+                float cy = rowPtr[1];
+                float bw = rowPtr[2];
+                float bh = rowPtr[3];
+                if (cx <= 2.0f && cy <= 2.0f && bw <= 2.0f && bh <= 2.0f) {
+                    cx *= inputSize;
+                    cy *= inputSize;
+                    bw *= inputSize;
+                    bh *= inputSize;
+                }
+                double x1 = (cx - bw * 0.5 - padX) / scale;
+                double y1 = (cy - bh * 0.5 - padY) / scale;
+                double x2 = (cx + bw * 0.5 - padX) / scale;
+                double y2 = (cy + bh * 0.5 - padY) / scale;
+
+                int ix1 = std::clamp(static_cast<int>(std::round(x1)), 0, origW - 1);
+                int iy1 = std::clamp(static_cast<int>(std::round(y1)), 0, origH - 1);
+                int ix2 = std::clamp(static_cast<int>(std::round(x2)), ix1 + 4, origW);
+                int iy2 = std::clamp(static_cast<int>(std::round(y2)), iy1 + 4, origH);
+                return cv::Rect(ix1, iy1, ix2 - ix1, iy2 - iy1);
+            };
+
+            for (int r = 0; r < detMat.rows; ++r) {
+                const float* rowPtr = detMat.ptr<float>(r);
+                int bestClass = 0;
+                float bestScore = rowPtr[4];
+                for (int c = 1; c < numClasses; ++c) {
+                    if (rowPtr[4 + c] > bestScore) {
+                        bestScore = rowPtr[4 + c];
+                        bestClass = c;
+                    }
+                }
+
+                if (bestClass == breadboardClassIdx) {
+                    if (bestScore >= auxFloor) {
+                        boardCandBoxes.push_back(decodeBox(rowPtr));
+                        boardCandScores.push_back(bestScore);
+                    }
+                    continue;
+                }
+
+                if (bestClass == legClassIdx) {
+                    if (bestScore >= auxFloor) {
+                        legCandBoxes.push_back(decodeBox(rowPtr));
+                        legCandScores.push_back(bestScore);
+                    }
+                    continue;
+                }
+
+                if (bestScore < compFloor) {
+                    continue;
+                }
+
+                rawBoxes.push_back(decodeBox(rowPtr));
+                rawScores.push_back(bestScore);
+                rawClassIds.push_back(bestClass);
+            }
+        } else {
+            dnnSuccess = false;
+        }
+    }
+
+    // Fallback automático con Python + ONNX Runtime cuando OpenCV 4.6.0 falla en Linux/WSL
+    if (!dnnSuccess) {
+        const QStringList scriptCandidates = {
+            QDir::currentPath() + "/scripts/infer_onnx.py",
+            QDir::currentPath() + "/../scripts/infer_onnx.py",
+            QDir::currentPath() + "/../../scripts/infer_onnx.py",
+            QCoreApplication::applicationDirPath() + "/scripts/infer_onnx.py",
+            QCoreApplication::applicationDirPath() + "/../scripts/infer_onnx.py"
+        };
+        QString scriptPath;
+        for (const QString& cand : scriptCandidates) {
+            if (QFileInfo::exists(cand)) {
+                scriptPath = QFileInfo(cand).absoluteFilePath();
+                break;
+            }
+        }
+        if (scriptPath.isEmpty() || m_onnxModelPath.isEmpty()) {
+            return false;
         }
 
-        if (bestScore < compFloor) {
-            continue;
+        QString imgForInfer = m_currentImagePath;
+        if (imgForInfer.isEmpty() || !QFileInfo::exists(imgForInfer)) {
+            imgForInfer = QDir::tempPath() + "/pdi_onnx_input.png";
+            cv::imwrite(imgForInfer.toStdString(), m_originalMat);
         }
 
-        rawBoxes.push_back(decodeBox(rowPtr));
-        rawScores.push_back(bestScore);
-        rawClassIds.push_back(bestClass);
+        QProcess proc;
+        const float minReqConf = std::min(auxFloor, compFloor);
+        const QStringList args = {
+            scriptPath,
+            m_onnxModelPath,
+            imgForInfer,
+            QString::number(minReqConf, 'f', 2),
+            QString::number(m_nmsThreshold, 'f', 2)
+        };
+        proc.start("python3", args);
+        if (!proc.waitForStarted(3000)) {
+            proc.start("python", args);
+            if (!proc.waitForStarted(3000)) {
+                return false;
+            }
+        }
+        proc.waitForFinished(30000);
+        if (proc.exitCode() != 0) {
+            const QString errOut = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+            qWarning("Error en scripts/infer_onnx.py: %s", qPrintable(errOut));
+            return false;
+        }
+
+        usedOrtFallback = true;
+        const QString stdOut = QString::fromUtf8(proc.readAllStandardOutput());
+        const QStringList lines = stdOut.split('\n', Qt::SkipEmptyParts);
+        for (const QString& rawLine : lines) {
+            const QString line = rawLine.trimmed();
+            if (line.startsWith("CLASSES ")) {
+                const QStringList parsed = line.mid(8).split('|', Qt::KeepEmptyParts);
+                if (!parsed.isEmpty()) {
+                    activeNames = parsed;
+                    m_onnxClassNames = parsed;
+                }
+                continue;
+            }
+            if (!line.startsWith("DET ")) {
+                continue;
+            }
+            const QStringList parts = line.split(QRegularExpression("\\s+"), Qt::SkipEmptyParts);
+            if (parts.size() < 8) {
+                continue;
+            }
+            const int cid = parts[1].toInt();
+            QString cname = parts[2];
+            cname.replace('_', ' ');
+            const float score = parts[3].toFloat();
+            const int bx = std::clamp(parts[4].toInt(), 0, origW - 1);
+            const int by = std::clamp(parts[5].toInt(), 0, origH - 1);
+            const int bw = std::clamp(parts[6].toInt(), 4, origW - bx);
+            const int bh = std::clamp(parts[7].toInt(), 4, origH - by);
+            const cv::Rect rect(bx, by, bw, bh);
+
+            const QString lowerName = cname.toLower();
+            if (lowerName == "breadboard" || lowerName.contains("protoboard")) {
+                if (score >= auxFloor) {
+                    boardCandBoxes.push_back(rect);
+                    boardCandScores.push_back(score);
+                }
+            } else if (lowerName.contains("leg") || lowerName.contains("pata") || lowerName.contains("pin")) {
+                if (score >= auxFloor) {
+                    legCandBoxes.push_back(rect);
+                    legCandScores.push_back(score);
+                }
+            } else if (score >= compFloor) {
+                rawBoxes.push_back(rect);
+                rawScores.push_back(score);
+                rawClassIds.push_back(cid);
+            }
+        }
     }
 
     // 1. Determinar región exacta de la Protoboard (Breadboard ONNX -> respaldo por grilla de agujeros)
@@ -1379,7 +1532,7 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
 
     outResult.boardDetected = m_boardDetected;
     outResult.detectedBoardRect = m_detectedBoardRect;
-    outResult.detectionSource = "YOLOv8 ONNX (cv::dnn)";
+    outResult.detectionSource = usedOrtFallback ? "YOLOv8 ONNX (ORT)" : "YOLOv8 ONNX (cv::dnn)";
 
     // Si no existe protoboard en la fotografía, no reconocer falsos componentes sueltos
     if (!m_boardDetected) {
@@ -1526,11 +1679,37 @@ bool ProtoboardAnalyzer::analyzeWithRoboflowYoloLabels(const QString& labelFile,
         }
 
         const int classId = parts[0].toInt();
-        const double cx = parts[1].toDouble() * W;
-        const double cy = parts[2].toDouble() * H;
-        const double bw = parts[3].toDouble() * W;
-        const double bh = parts[4].toDouble() * H;
-        const double conf = (parts.size() >= 6) ? parts[5].toDouble() : 0.96;
+        double cx = 0.0;
+        double cy = 0.0;
+        double bw = 0.0;
+        double bh = 0.0;
+        double conf = 0.96;
+
+        if (parts.size() == 5 || parts.size() == 6) {
+            cx = parts[1].toDouble() * W;
+            cy = parts[2].toDouble() * H;
+            bw = parts[3].toDouble() * W;
+            bh = parts[4].toDouble() * H;
+            if (parts.size() == 6) {
+                conf = parts[5].toDouble();
+            }
+        } else if (parts.size() > 6 && (parts.size() % 2 == 1)) {
+            double minX = 1.0, minY = 1.0, maxX = 0.0, maxY = 0.0;
+            for (int p = 1; p + 1 < parts.size(); p += 2) {
+                const double px = parts[p].toDouble();
+                const double py = parts[p + 1].toDouble();
+                minX = std::min(minX, px);
+                minY = std::min(minY, py);
+                maxX = std::max(maxX, px);
+                maxY = std::max(maxY, py);
+            }
+            cx = ((minX + maxX) * 0.5) * W;
+            cy = ((minY + maxY) * 0.5) * H;
+            bw = (maxX - minX) * W;
+            bh = (maxY - minY) * H;
+        } else {
+            continue;
+        }
 
         if (conf < m_confidenceThreshold) {
             continue;
