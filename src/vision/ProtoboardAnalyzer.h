@@ -10,6 +10,13 @@
 
 namespace pdi {
 
+struct OverlayRenderOptions {
+    bool showBoxes = true;
+    bool showLabels = true;
+    bool showValues = true;
+    bool showBoardOutline = true;
+};
+
 /**
  * @brief Pipeline de visión por computador e IA con OpenCV DNN (YOLOv8 ONNX),
  *        soporte de datasets en formato Roboflow YOLOv8 y calibración geométrica.
@@ -62,7 +69,8 @@ public:
      */
     QImage renderComponentsOverlay(const QVector<ComponentRecord>& components,
                                    const QString& bannerText = QString(),
-                                   int highlightIndex = -1);
+                                   int highlightIndex = -1,
+                                   const OverlayRenderOptions& options = OverlayRenderOptions{});
 
     /**
      * @brief Ejecuta y genera las 4 etapas de Calibración Geométrica (Homografía) y Grilla.
@@ -120,7 +128,8 @@ private:
     void drawAnnotationsOnMat(cv::Mat& canvas,
                               const QVector<ComponentRecord>& components,
                               const QString& bannerText,
-                              int highlightIndex = -1) const;
+                              int highlightIndex = -1,
+                              const OverlayRenderOptions& options = OverlayRenderOptions{}) const;
     void buildConnectionsFromPins(int photoId, AnalysisResult& result) const;
     static bool detectBreadboardQuad(const cv::Mat& bgr, std::vector<cv::Point2f>& outQuad);
     static cv::Mat createBaseBreadboardCanvas();

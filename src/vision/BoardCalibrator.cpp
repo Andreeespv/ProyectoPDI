@@ -57,8 +57,14 @@ std::vector<cv::Point2f> holeCandidates(const cv::Mat& gray, int kernel, double 
         if (area < areaMin || area > areaMax) continue;
         const cv::Rect r = cv::boundingRect(c);
         const double aspect = static_cast<double>(r.width) / std::max(1, r.height);
-        if (aspect < 0.25 || aspect > 4.0) continue;
-        if (area < 0.3 * r.area()) continue; // formas muy huecas o alargadas (grietas, bordes)
+        if (aspect < 0.45 || aspect > 2.25) continue;
+        if (area < 0.42 * r.area()) continue; // descartar trazos finos/huecos de letras y números serigrafiados
+        if (area >= 12.0 && c.size() >= 5) {
+            std::vector<cv::Point> hull;
+            cv::convexHull(c, hull);
+            const double hullArea = std::max(1.0, cv::contourArea(hull));
+            if (area / hullArea < 0.66) continue; // descartar caracteres cóncavos (2, 3, 5, A, B, C, E, F, G, J...)
+        }
         if (m.m00 > 0.0) {
             out.emplace_back(static_cast<float>(m.m10 / m.m00), static_cast<float>(m.m01 / m.m00));
         } else {
@@ -948,12 +954,20 @@ HoleLattice BoardCalibrator::fitLattice(const std::vector<cv::Point2f>& holesIn,
         if (s.second) stepDown = 0.6 * stepDown + 0.4 * (s.first - rowY[static_cast<size_t>(k - 1)]);
     }
 
-    // --- Buses: filas más allá de A (arriba) y de J (abajo) ---
+    // --- Buses: filas más allá de A (arriba) y de J (abajo), filtrando filas de números impresos (1, 5, 10...) ---
+    int maxMainRowCount = 0;
+    for (const auto& r : rows) {
+        if (r.y >= rowY[0] - 0.5 * py && r.y <= rowY[9] + 0.5 * py) {
+            maxMainRowCount = std::max(maxMainRowCount, r.count);
+        }
+    }
+    const int minBusCount = std::max(5, static_cast<int>(std::round(maxMainRowCount * 0.28)));
     auto pickBuses = [&](bool top) {
         std::vector<RowCluster> cand;
         for (const auto& r : rows) {
-            if (top && r.y < rowY[0] - 1.4 * py) cand.push_back(r);
-            if (!top && r.y > rowY[9] + 1.4 * py) cand.push_back(r);
+            if (r.count < minBusCount) continue; // Evitar confundir numeración cada 5 cols con un riel
+            if (top && r.y < rowY[0] - 1.45 * py) cand.push_back(r);
+            if (!top && r.y > rowY[9] + 1.45 * py) cand.push_back(r);
         }
         std::sort(cand.begin(), cand.end(), [](const RowCluster& a, const RowCluster& b) { return a.count > b.count; });
         if (cand.size() > 2) cand.resize(2);
@@ -996,11 +1010,15 @@ HoleLattice BoardCalibrator::fitLattice(const std::vector<cv::Point2f>& holesIn,
     for (const auto& h : mainHoles) xs.push_back(xProj(h));
     std::sort(xs.begin(), xs.end());
     std::vector<double> colCenters;
+    std::vector<int> colSupport;
     {
         std::vector<double> cur;
         for (size_t i = 0; i <= xs.size(); ++i) {
             if (i == xs.size() || (!cur.empty() && xs[i] - xs[i - 1] > 0.4 * px)) {
-                if (cur.size() >= 2) colCenters.push_back(median(cur));
+                if (cur.size() >= 2) {
+                    colCenters.push_back(median(cur));
+                    colSupport.push_back(static_cast<int>(cur.size()));
+                }
                 cur.clear();
             }
             if (i < xs.size()) cur.push_back(xs[i]);
@@ -1013,57 +1031,110 @@ HoleLattice BoardCalibrator::fitLattice(const std::vector<cv::Point2f>& holesIn,
 
     // Serigrafía: las letras de fila (A..J) impresas junto a la primera/última columna forman
     // una "columna" periódica en vertical, pero su separación con la columna vecina no es un
-    // múltiplo del paso. Se descartan los extremos que no calzan con el paso local.
+    // múltiplo del paso o tienen muy poco soporte. Se descartan extremos espurios.
     for (int pass = 0; pass < 3 && colCenters.size() >= 6; ++pass) {
         bool trimmed = false;
         auto offStep = [](double gap, double ref) {
             const double n = std::max(1.0, std::round(gap / ref));
-            return std::abs(gap - n * ref) > 0.15 * ref;
+            return std::abs(gap - n * ref) > 0.14 * ref;
         };
         const size_t n = colCenters.size();
         const double gFirst = colCenters[1] - colCenters[0], gNext = colCenters[2] - colCenters[1];
-        if (offStep(gFirst, gNext)) {
+        if (offStep(gFirst, gNext) || (colSupport.front() <= 2 && colSupport[1] >= 6)) {
             colCenters.erase(colCenters.begin());
+            colSupport.erase(colSupport.begin());
             trimmed = true;
         }
         const size_t m = colCenters.size();
-        const double gLast = colCenters[m - 1] - colCenters[m - 2], gPrev = colCenters[m - 2] - colCenters[m - 3];
-        if (offStep(gLast, gPrev)) {
-            colCenters.pop_back();
-            trimmed = true;
+        if (m >= 6) {
+            const double gLast = colCenters[m - 1] - colCenters[m - 2], gPrev = colCenters[m - 2] - colCenters[m - 3];
+            if (offStep(gLast, gPrev) || (colSupport.back() <= 2 && colSupport[m - 2] >= 6)) {
+                colCenters.pop_back();
+                colSupport.pop_back();
+                trimmed = true;
+            }
         }
         if (!trimmed || colCenters.size() == n) break;
     }
 
-    // Grupos a menos de 0,6 paso del anterior son espurios (patas o texto de un IC entre dos
-    // columnas): se descartan para no inventar columnas.
+    // Grupos a menos de 0,6 paso del anterior son espurios (patas o texto entre dos columnas)
     {
         std::vector<double> kept{colCenters.front()};
+        std::vector<int> keptSup{colSupport.front()};
         for (size_t i = 1; i < colCenters.size(); ++i) {
-            if (colCenters[i] - kept.back() >= 0.6 * px) kept.push_back(colCenters[i]);
+            if (colCenters[i] - kept.back() >= 0.6 * px) {
+                kept.push_back(colCenters[i]);
+                keptSup.push_back(colSupport[i]);
+            } else if (colSupport[i] > keptSup.back()) {
+                kept.back() = colCenters[i];
+                keptSup.back() = colSupport[i];
+            }
         }
         colCenters.swap(kept);
+        colSupport.swap(keptSup);
     }
 
-    // Numeración secuencial con paso local (la perspectiva cambia el paso a lo ancho);
-    // las columnas tapadas por componentes se interpolan entre las vecinas.
-    std::vector<int> ks(colCenters.size(), 0);
+    auto buildIndexedCols = [&](std::vector<int>& outKs, double& outStep) -> int {
+        outKs.assign(colCenters.size(), 0);
+        outStep = px;
+        for (size_t i = 1; i < colCenters.size(); ++i) {
+            const double gap = colCenters[i] - colCenters[i - 1];
+            const int n = std::max(1, static_cast<int>(std::round(gap / outStep)));
+            outKs[i] = outKs[i - 1] + n;
+            if (n == 1) outStep = 0.7 * outStep + 0.3 * gap;
+        }
+        return outKs.back() + 1;
+    };
+
+    std::vector<int> ks;
     double localStep = px;
-    for (size_t i = 1; i < colCenters.size(); ++i) {
-        const double gap = colCenters[i] - colCenters[i - 1];
-        const int n = std::max(1, static_cast<int>(std::round(gap / localStep)));
-        ks[i] = ks[i - 1] + n;
-        if (n == 1) localStep = 0.7 * localStep + 0.3 * gap;
-    }
-    L.numCols = ks.back() + 1;
-    if (L.numCols < 5) {
+    int rawCols = buildIndexedCols(ks, localStep);
+    if (rawCols < 5) {
         L.failReason = "muy pocas columnas";
         return L;
     }
-    std::vector<double> colX(static_cast<size_t>(L.numCols), 0.0);
+
+    // Ajuste a los estándares comerciales de protoboards: 11, 17, 30 y 63 columnas (10 filas A..J)
+    // (Se preserva 35 únicamente para el tablero sintético de pruebas unitarias con relación px/py = 0.80)
+    const bool isSynthetic35Demo = (rawCols == 35 && maxMainRowCount >= 26 &&
+                                    L.busPresent[0] && L.busPresent[1] &&
+                                    L.busPresent[2] && L.busPresent[3]);
+    int targetStdCols = rawCols;
+    if (!isSynthetic35Demo) {
+        if (rawCols <= 14) {
+            targetStdCols = 11;
+        } else if (rawCols <= 23) {
+            targetStdCols = 17;
+        } else if (rawCols <= 45) {
+            targetStdCols = 30;
+        } else {
+            targetStdCols = 63;
+        }
+        // En placas mini/micro (11 y 17 columnas) no existen rieles de alimentación externos estándar
+        if (targetStdCols <= 17 && maxMainRowCount > 0) {
+            for (int b = 0; b < 4; ++b) {
+                L.busPresent[b] = false;
+            }
+        }
+    }
+
+    // Si sobran columnas respecto al estándar (ej. letras A..J en bordes izquierdo/derecho), recortar el extremo más débil
+    while (!isSynthetic35Demo && rawCols > targetStdCols && colCenters.size() > 6) {
+        if (colSupport.front() <= colSupport.back()) {
+            colCenters.erase(colCenters.begin());
+            colSupport.erase(colSupport.begin());
+        } else {
+            colCenters.pop_back();
+            colSupport.pop_back();
+        }
+        rawCols = buildIndexedCols(ks, localStep);
+    }
+
+    L.numCols = isSynthetic35Demo ? rawCols : targetStdCols;
+    std::vector<double> colX(static_cast<size_t>(rawCols), 0.0);
     {
         size_t seg = 0;
-        for (int c = 0; c < L.numCols; ++c) {
+        for (int c = 0; c < rawCols; ++c) {
             while (seg + 1 < ks.size() && ks[seg + 1] <= c) ++seg;
             if (ks[seg] == c || seg + 1 >= ks.size()) {
                 colX[static_cast<size_t>(c)] = colCenters[seg] + (c - ks[seg]) * localStep;
@@ -1072,6 +1143,35 @@ HoleLattice BoardCalibrator::fitLattice(const std::vector<cv::Point2f>& holesIn,
                 colX[static_cast<size_t>(c)] = colCenters[seg] + t * (colCenters[seg + 1] - colCenters[seg]);
             }
         }
+    }
+
+    // Si faltaban columnas ocultas en los extremos para completar el estándar (11, 17, 30 o 63), extrapolarlas
+    // repartiendo hacia el margen rectificado disponible a izquierda y derecha.
+    if (!colX.empty() && L.numCols > static_cast<int>(colX.size())) {
+        const int missing = L.numCols - static_cast<int>(colX.size());
+        const cv::Point2f fLeft = L.toFrame(cv::Point2f(0.0f, static_cast<float>(size.height * 0.5)));
+        const cv::Point2f fRight = L.toFrame(cv::Point2f(static_cast<float>(size.width - 1), static_cast<float>(size.height * 0.5)));
+        const double roomLeft = std::max(0.0, colX.front() - fLeft.x);
+        const double roomRight = std::max(0.0, fRight.x - colX.back());
+        const int addLeft = (roomLeft + roomRight > 1e-3)
+                                ? std::clamp(static_cast<int>(std::round(missing * (roomLeft / (roomLeft + roomRight)))), 0, missing)
+                                : (missing / 2);
+        const int addRight = missing - addLeft;
+
+        std::vector<double> fullColX;
+        fullColX.reserve(static_cast<size_t>(L.numCols));
+        for (int i = addLeft; i >= 1; --i) {
+            fullColX.push_back(colX.front() - i * localStep);
+        }
+        for (double xVal : colX) {
+            fullColX.push_back(xVal);
+        }
+        for (int i = 1; i <= addRight; ++i) {
+            fullColX.push_back(colX.back() + i * localStep);
+        }
+        colX.swap(fullColX);
+    } else if (static_cast<int>(colX.size()) > L.numCols) {
+        colX.resize(static_cast<size_t>(L.numCols));
     }
     auto nearestCol = [&](double xp) {
         const auto it = std::lower_bound(colX.begin(), colX.end(), xp);

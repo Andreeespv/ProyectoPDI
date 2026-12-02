@@ -15,16 +15,21 @@
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QListWidgetItem>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPixmap>
 #include <QResizeEvent>
 #include <QSet>
+#include <QSizePolicy>
 #include <QStandardPaths>
 #include <QTableWidgetItem>
+#include <QToolButton>
 #include <QToolTip>
 #include <QUrl>
+#include <QWheelEvent>
 
 namespace {
 
@@ -82,6 +87,7 @@ MainWindow::MainWindow(QWidget* parent)
     setAcceptDrops(true);
     applyDesktopTheme();
     setupTopMenus();
+    setupViewerControls();
 
     ui->tableComponents->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     ui->tableComponents->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
@@ -89,6 +95,7 @@ MainWindow::MainWindow(QWidget* parent)
     ui->tableComponents->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
     ui->tableComponents->verticalHeader()->setVisible(false);
 
+    ui->labelImageCanvas->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     ui->labelImageCanvas->setMouseTracking(true);
     ui->labelImageCanvas->installEventFilter(this);
 
@@ -362,13 +369,170 @@ void MainWindow::applyDesktopTheme()
 
     ui->labelColorLegend->setText(
         "<b>Leyenda de clases:</b> "
-        "<span style='color:#d97706;'>■ Resistencia</span> &nbsp;&nbsp; "
-        "<span style='color:#c62828;'>■ LED</span> &nbsp;&nbsp; "
-        "<span style='color:#8e24aa;'>■ Condensador</span> &nbsp;&nbsp; "
-        "<span style='color:#1565c0;'>■ Circuito Integrado</span> &nbsp;&nbsp; "
-        "<span style='color:#2e7d32;'>■ Cable Puente</span> &nbsp;&nbsp; "
-        "<span style='color:#00838f;'>■ Diodo</span>"
+        "<span style='color:#d97706;'>■ Resistencia</span> &nbsp; "
+        "<span style='color:#c62828;'>■ LED</span> &nbsp; "
+        "<span style='color:#8e24aa;'>■ Condensador</span> &nbsp; "
+        "<span style='color:#00838f;'>■ Diodo</span> &nbsp; "
+        "<span style='color:#b7791f;'>■ Pulsador</span> &nbsp; "
+        "<span style='color:#1d6fa5;'>■ Potenciómetro</span> &nbsp; "
+        "<span style='color:#2e7d32;'>■ Cable Puente</span>"
     );
+}
+
+void MainWindow::setupViewerControls()
+{
+    ui->labelViewerHint->setText("Rueda: Zoom | Arrastrar: Mover | Clic: Seleccionar");
+
+    m_btnZoomOut = new QPushButton("−", this);
+    m_btnZoomOut->setFixedWidth(28);
+    m_btnZoomOut->setToolTip("Alejar vista (Rueda abajo)");
+
+    m_btnZoomReset = new QPushButton("100%", this);
+    m_btnZoomReset->setMinimumWidth(54);
+    m_btnZoomReset->setToolTip("Restablecer zoom y centrar protoboard (Doble clic en visor)");
+
+    m_btnZoomIn = new QPushButton("+", this);
+    m_btnZoomIn->setFixedWidth(28);
+    m_btnZoomIn->setToolTip("Acercar vista (Rueda arriba)");
+
+    // Insertar controles de zoom antes de 'Mostrar imagen original' / 'Quitar selección'
+    int idxOrig = ui->horizontalLayoutViewerToolbar->indexOf(ui->chkShowOriginal);
+    if (idxOrig < 0) {
+        idxOrig = ui->horizontalLayoutViewerToolbar->count();
+    }
+    ui->horizontalLayoutViewerToolbar->insertWidget(idxOrig, m_btnZoomOut);
+    ui->horizontalLayoutViewerToolbar->insertWidget(idxOrig + 1, m_btnZoomReset);
+    ui->horizontalLayoutViewerToolbar->insertWidget(idxOrig + 2, m_btnZoomIn);
+
+    // Segunda fila de barra de herramientas del visor: filtro por clases y casillas de capas visuales
+    auto* filterBarLayout = new QHBoxLayout();
+    filterBarLayout->setSpacing(10);
+    filterBarLayout->setContentsMargins(0, 0, 0, 0);
+
+    m_btnClassVisibility = new QToolButton(this);
+    m_btnClassVisibility->setText("Filtrar Clases Visibles (Todas) ▾");
+    m_btnClassVisibility->setPopupMode(QToolButton::InstantPopup);
+    m_btnClassVisibility->setStyleSheet(
+        "QToolButton { background-color: #fdfdfd; border: 1px solid #b0b0b0; border-radius: 2px; padding: 3px 8px; }"
+        "QToolButton:hover { background-color: #e8e8e8; }"
+        "QToolButton::menu-indicator { image: none; }"
+    );
+    m_menuClassVisibility = new QMenu(this);
+    m_btnClassVisibility->setMenu(m_menuClassVisibility);
+
+    m_chkShowBoxes = new QCheckBox("Cajas", this);
+    m_chkShowBoxes->setChecked(true);
+    m_chkShowBoxes->setToolTip("Mostrar u ocultar los recuadros delimitadores y pines");
+
+    m_chkShowLabels = new QCheckBox("Nombres", this);
+    m_chkShowLabels->setChecked(true);
+    m_chkShowLabels->setToolTip("Mostrar u ocultar el nombre y coordenadas de cada componente (ej. R1 [A1-A5])");
+
+    m_chkShowValues = new QCheckBox("Características", this);
+    m_chkShowValues->setChecked(true);
+    m_chkShowValues->setToolTip("Mostrar u ocultar el valor de resistencias y color de LEDs");
+
+    ui->chkShowOriginal->setText("Solo original");
+    ui->chkShowOriginal->setToolTip("Ocultar todas las anotaciones y ver la foto limpia");
+    ui->horizontalLayoutViewerToolbar->removeWidget(ui->chkShowOriginal);
+
+    filterBarLayout->addWidget(m_btnClassVisibility);
+    filterBarLayout->addStretch(1);
+    filterBarLayout->addWidget(m_chkShowBoxes);
+    filterBarLayout->addWidget(m_chkShowLabels);
+    filterBarLayout->addWidget(m_chkShowValues);
+    filterBarLayout->addWidget(ui->chkShowOriginal);
+
+    ui->verticalLayoutViewer->insertLayout(1, filterBarLayout, 0);
+    ui->verticalLayoutViewer->setStretch(0, 0);
+    ui->verticalLayoutViewer->setStretch(1, 0);
+    ui->verticalLayoutViewer->setStretch(2, 1); // labelImageCanvas
+    ui->verticalLayoutViewer->setStretch(3, 0);
+
+    connect(m_btnZoomIn, &QPushButton::clicked, this, &MainWindow::onZoomIn);
+    connect(m_btnZoomOut, &QPushButton::clicked, this, &MainWindow::onZoomOut);
+    connect(m_btnZoomReset, &QPushButton::clicked, this, &MainWindow::onZoomReset);
+    connect(m_chkShowBoxes, &QCheckBox::toggled, this, &MainWindow::onOverlayOptionsChanged);
+    connect(m_chkShowLabels, &QCheckBox::toggled, this, &MainWindow::onOverlayOptionsChanged);
+    connect(m_chkShowValues, &QCheckBox::toggled, this, &MainWindow::onOverlayOptionsChanged);
+
+    rebuildClassVisibilityMenu({});
+}
+
+void MainWindow::rebuildClassVisibilityMenu(const QVector<pdi::ComponentRecord>& allComponents)
+{
+    if (!m_menuClassVisibility) {
+        return;
+    }
+    m_menuClassVisibility->clear();
+
+    QAction* actShowAll = m_menuClassVisibility->addAction("Mostrar todas las clases");
+    connect(actShowAll, &QAction::triggered, this, [this]() {
+        m_hiddenComponentTypes.clear();
+        onQueryFilterChanged();
+    });
+
+    QAction* actHideJumpers = m_menuClassVisibility->addAction("Ocultar solo Cables Puente");
+    connect(actHideJumpers, &QAction::triggered, this, [this]() {
+        m_hiddenComponentTypes.clear();
+        m_hiddenComponentTypes.insert("Cable Puente");
+        onQueryFilterChanged();
+    });
+
+    m_menuClassVisibility->addSeparator();
+
+    QStringList orderedTypes = {
+        "Resistencia",
+        "LED",
+        "Diodo",
+        "Condensador Cerámico",
+        "Condensador Electrolítico",
+        "Condensador",
+        "Pulsador",
+        "Potenciómetro",
+        "Zumbador",
+        "Cable Puente"
+    };
+    for (const auto& c : allComponents) {
+        if (!c.type.isEmpty() && !orderedTypes.contains(c.type)) {
+            orderedTypes.append(c.type);
+        }
+    }
+
+    QMap<QString, int> counts;
+    for (const auto& c : allComponents) {
+        counts[c.type]++;
+    }
+
+    for (const QString& t : orderedTypes) {
+        if (!allComponents.isEmpty() && !counts.contains(t) && !m_hiddenComponentTypes.contains(t)) {
+            continue;
+        }
+        const QString text = counts.contains(t)
+                                 ? QString("%1 (%2)").arg(t).arg(counts.value(t))
+                                 : t;
+        QAction* act = m_menuClassVisibility->addAction(text);
+        act->setCheckable(true);
+        act->setChecked(!m_hiddenComponentTypes.contains(t));
+        connect(act, &QAction::toggled, this, [this, t](bool checked) {
+            if (checked) {
+                m_hiddenComponentTypes.remove(t);
+            } else {
+                m_hiddenComponentTypes.insert(t);
+            }
+            onQueryFilterChanged();
+        });
+    }
+
+    if (m_hiddenComponentTypes.isEmpty()) {
+        m_btnClassVisibility->setText("Filtrar Clases Visibles (Todas) ▾");
+    } else {
+        m_btnClassVisibility->setText(
+            QString("Filtrar Clases (%1 oculta%2) ▾")
+                .arg(m_hiddenComponentTypes.size())
+                .arg(m_hiddenComponentTypes.size() == 1 ? "" : "s")
+        );
+    }
 }
 
 void MainWindow::resizeEvent(QResizeEvent* event)
@@ -408,33 +572,92 @@ void MainWindow::dropEvent(QDropEvent* event)
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == ui->labelImageCanvas && m_analyzer.hasImage() && !m_displayedComponents.isEmpty()) {
-        if (event->type() == QEvent::MouseMove) {
-            auto* mouseEv = static_cast<QMouseEvent*>(event);
-            int idx = findComponentAtCanvasPos(mouseEv->pos());
-            if (idx >= 0 && idx < m_displayedComponents.size()) {
-                ui->labelImageCanvas->setCursor(Qt::PointingHandCursor);
-                const auto& c = m_displayedComponents[idx];
-                const QString connSummary = formatComponentConnectionsSummary(c, m_displayedTopologies);
-                const QString tip = QString(
-                    "<b>%1</b> (%2)<br>"
-                    "Valor: %3<br>"
-                    "Conexiones: %4"
-                ).arg(c.label, c.type, c.value, connSummary);
-                QToolTip::showText(mouseEv->globalPosition().toPoint(), tip, ui->labelImageCanvas);
-            } else {
-                ui->labelImageCanvas->setCursor(Qt::ArrowCursor);
-                QToolTip::hideText();
+    if (watched == ui->labelImageCanvas && m_analyzer.hasImage() && !m_currentDisplayedImage.isNull()) {
+        if (event->type() == QEvent::Wheel) {
+            auto* wheelEv = static_cast<QWheelEvent*>(event);
+            const int delta = wheelEv->angleDelta().y();
+            if (delta != 0) {
+                const double factor = (delta > 0) ? 1.22 : (1.0 / 1.22);
+                const QPoint anchor = wheelEv->position().toPoint();
+                setZoomFactor(m_zoomFactor * factor, &anchor);
             }
+            return true;
+        } else if (event->type() == QEvent::MouseButtonDblClick) {
+            onZoomReset();
+            return true;
         } else if (event->type() == QEvent::MouseButtonPress) {
             auto* mouseEv = static_cast<QMouseEvent*>(event);
-            if (mouseEv->button() == Qt::LeftButton) {
+            if (mouseEv->button() == Qt::LeftButton || mouseEv->button() == Qt::MiddleButton) {
+                m_isPanning = true;
+                m_panMoved = false;
+                m_panStartPos = mouseEv->pos();
+                m_panStartCenterNorm = m_viewCenterNorm;
+                if (m_zoomFactor > 1.001) {
+                    ui->labelImageCanvas->setCursor(Qt::ClosedHandCursor);
+                }
+                return true;
+            }
+        } else if (event->type() == QEvent::MouseMove) {
+            auto* mouseEv = static_cast<QMouseEvent*>(event);
+            if (m_isPanning && m_zoomFactor > 1.001) {
+                const QPoint deltaPx = mouseEv->pos() - m_panStartPos;
+                if (m_panMoved || deltaPx.manhattanLength() >= 4) {
+                    m_panMoved = true;
+                    ui->labelImageCanvas->setCursor(Qt::ClosedHandCursor);
+                    QToolTip::hideText();
+
+                    const QSize lblSize = ui->labelImageCanvas->size();
+                    const QSize imgSize = m_currentDisplayedImage.size();
+                    if (imgSize.width() > 0 && imgSize.height() > 0 && lblSize.width() > 0 && lblSize.height() > 0) {
+                        const double baseScale = std::min(static_cast<double>(lblSize.width()) / imgSize.width(),
+                                                          static_cast<double>(lblSize.height()) / imgSize.height());
+                        const double effScale = baseScale * m_zoomFactor;
+                        m_viewCenterNorm = QPointF(
+                            m_panStartCenterNorm.x() - (deltaPx.x() / (effScale * imgSize.width())),
+                            m_panStartCenterNorm.y() - (deltaPx.y() / (effScale * imgSize.height()))
+                        );
+                        updateCanvasImage(m_currentDisplayedImage);
+                    }
+                    return true;
+                }
+            }
+
+            if (!m_displayedComponents.isEmpty()) {
                 int idx = findComponentAtCanvasPos(mouseEv->pos());
-                if (idx >= 0 && idx < ui->tableComponents->rowCount()) {
-                    ui->tableComponents->selectRow(idx);
-                    ui->tableComponents->scrollToItem(ui->tableComponents->item(idx, 0));
+                if (idx >= 0 && idx < m_displayedComponents.size()) {
+                    ui->labelImageCanvas->setCursor(Qt::PointingHandCursor);
+                    const auto& c = m_displayedComponents[idx];
+                    const QString connSummary = formatComponentConnectionsSummary(c, m_displayedTopologies);
+                    const QString valLine = c.value.isEmpty()
+                                                ? QString()
+                                                : QString("Valor: %1<br>").arg(c.value);
+                    const QString tip = QString(
+                        "<b>%1</b> (%2)<br>%3Conexiones: %4"
+                    ).arg(c.label, c.type, valLine, connSummary);
+                    QToolTip::showText(mouseEv->globalPosition().toPoint(), tip, ui->labelImageCanvas);
                 } else {
-                    onClearComponentSelection();
+                    ui->labelImageCanvas->setCursor(m_zoomFactor > 1.001 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+                    QToolTip::hideText();
+                }
+            } else {
+                ui->labelImageCanvas->setCursor(m_zoomFactor > 1.001 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+            }
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            auto* mouseEv = static_cast<QMouseEvent*>(event);
+            if (mouseEv->button() == Qt::LeftButton || mouseEv->button() == Qt::MiddleButton) {
+                const bool wasClick = !m_panMoved && (mouseEv->button() == Qt::LeftButton);
+                m_isPanning = false;
+                m_panMoved = false;
+                ui->labelImageCanvas->setCursor(m_zoomFactor > 1.001 ? Qt::OpenHandCursor : Qt::ArrowCursor);
+
+                if (wasClick && !m_displayedComponents.isEmpty()) {
+                    int idx = findComponentAtCanvasPos(mouseEv->pos());
+                    if (idx >= 0 && idx < ui->tableComponents->rowCount()) {
+                        ui->tableComponents->selectRow(idx);
+                        ui->tableComponents->scrollToItem(ui->tableComponents->item(idx, 0));
+                    } else {
+                        onClearComponentSelection();
+                    }
                 }
                 return true;
             }
@@ -443,32 +666,102 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
     return QMainWindow::eventFilter(watched, event);
 }
 
+bool MainWindow::mapCanvasPosToImagePoint(const QPoint& labelPos, QPointF& outImgPt) const
+{
+    if (m_currentDisplayedImage.isNull()) {
+        return false;
+    }
+
+    const QSize lblSize = ui->labelImageCanvas->size();
+    const QSize imgSize = m_currentDisplayedImage.size();
+    if (imgSize.width() <= 0 || imgSize.height() <= 0 || lblSize.width() <= 0 || lblSize.height() <= 0) {
+        return false;
+    }
+
+    const double baseScale = std::min(static_cast<double>(lblSize.width()) / imgSize.width(),
+                                      static_cast<double>(lblSize.height()) / imgSize.height());
+    const double effScale = baseScale * m_zoomFactor;
+
+    const double visW = std::min(static_cast<double>(imgSize.width()), lblSize.width() / effScale);
+    const double visH = std::min(static_cast<double>(imgSize.height()), lblSize.height() / effScale);
+
+    const double cx = m_viewCenterNorm.x() * imgSize.width();
+    const double cy = m_viewCenterNorm.y() * imgSize.height();
+    const double srcX = std::clamp(cx - visW * 0.5, 0.0, std::max(0.0, imgSize.width() - visW));
+    const double srcY = std::clamp(cy - visH * 0.5, 0.0, std::max(0.0, imgSize.height() - visH));
+
+    const double drawnW = visW * effScale;
+    const double drawnH = visH * effScale;
+    const double dstX = (lblSize.width() - drawnW) * 0.5;
+    const double dstY = (lblSize.height() - drawnH) * 0.5;
+
+    const double imgX = srcX + (labelPos.x() - dstX) / effScale;
+    const double imgY = srcY + (labelPos.y() - dstY) / effScale;
+    if (imgX < 0.0 || imgY < 0.0 || imgX >= imgSize.width() || imgY >= imgSize.height()) {
+        return false;
+    }
+
+    outImgPt = QPointF(imgX, imgY);
+    return true;
+}
+
+void MainWindow::setZoomFactor(double newZoom, const QPoint* anchorLabelPos)
+{
+    const double clampedZoom = std::clamp(newZoom, 1.0, 8.0);
+    if (m_currentDisplayedImage.isNull()) {
+        m_zoomFactor = clampedZoom;
+        if (m_btnZoomReset) {
+            m_btnZoomReset->setText(QString("%1%").arg(static_cast<int>(std::round(m_zoomFactor * 100.0))));
+        }
+        return;
+    }
+
+    QPointF anchorImgPt;
+    const bool hasAnchor = (anchorLabelPos != nullptr) && mapCanvasPosToImagePoint(*anchorLabelPos, anchorImgPt);
+
+    m_zoomFactor = clampedZoom;
+    if (m_zoomFactor <= 1.001) {
+        m_zoomFactor = 1.0;
+        m_viewCenterNorm = QPointF(0.5, 0.5);
+    } else if (hasAnchor) {
+        const QSize lblSize = ui->labelImageCanvas->size();
+        const QSize imgSize = m_currentDisplayedImage.size();
+        const double baseScale = std::min(static_cast<double>(lblSize.width()) / imgSize.width(),
+                                          static_cast<double>(lblSize.height()) / imgSize.height());
+        const double effScale = baseScale * m_zoomFactor;
+        const double visW = std::min(static_cast<double>(imgSize.width()), lblSize.width() / effScale);
+        const double visH = std::min(static_cast<double>(imgSize.height()), lblSize.height() / effScale);
+        const double drawnW = visW * effScale;
+        const double drawnH = visH * effScale;
+        const double dstX = (lblSize.width() - drawnW) * 0.5;
+        const double dstY = (lblSize.height() - drawnH) * 0.5;
+
+        const double newSrcX = std::clamp(anchorImgPt.x() - (anchorLabelPos->x() - dstX) / effScale,
+                                          0.0, std::max(0.0, imgSize.width() - visW));
+        const double newSrcY = std::clamp(anchorImgPt.y() - (anchorLabelPos->y() - dstY) / effScale,
+                                          0.0, std::max(0.0, imgSize.height() - visH));
+        m_viewCenterNorm = QPointF((newSrcX + visW * 0.5) / imgSize.width(),
+                                   (newSrcY + visH * 0.5) / imgSize.height());
+    }
+
+    if (m_btnZoomReset) {
+        m_btnZoomReset->setText(QString("%1%").arg(static_cast<int>(std::round(m_zoomFactor * 100.0))));
+    }
+    updateCanvasImage(m_currentDisplayedImage);
+}
+
 int MainWindow::findComponentAtCanvasPos(const QPoint& labelPos) const
 {
     if (m_currentDisplayedImage.isNull() || m_displayedComponents.isEmpty()) {
         return -1;
     }
 
-    const QSize lblSize = ui->labelImageCanvas->size();
-    const QSize imgSize = m_currentDisplayedImage.size();
-    if (imgSize.width() <= 0 || imgSize.height() <= 0) {
+    QPointF imgPt;
+    if (!mapCanvasPosToImagePoint(labelPos, imgPt)) {
         return -1;
     }
 
-    const double scale = std::min(static_cast<double>(lblSize.width()) / imgSize.width(),
-                                  static_cast<double>(lblSize.height()) / imgSize.height());
-    const double drawnW = imgSize.width() * scale;
-    const double drawnH = imgSize.height() * scale;
-    const double offsetX = (lblSize.width() - drawnW) * 0.5;
-    const double offsetY = (lblSize.height() - drawnH) * 0.5;
-
-    const double imgX = (labelPos.x() - offsetX) / scale;
-    const double imgY = (labelPos.y() - offsetY) / scale;
-    if (imgX < 0 || imgY < 0 || imgX >= imgSize.width() || imgY >= imgSize.height()) {
-        return -1;
-    }
-
-    const QPoint pt(static_cast<int>(std::round(imgX)), static_cast<int>(std::round(imgY)));
+    const QPoint pt(static_cast<int>(std::round(imgPt.x())), static_cast<int>(std::round(imgPt.y())));
 
     int bestIdx = -1;
     int smallestArea = INT_MAX;
@@ -559,10 +852,14 @@ void MainWindow::refreshTypeFilterCombo()
     ui->comboTypeFilter->addItem("Todos", "");
     ui->comboTypeFilter->addItem("Resistencia", "Resistencia");
     ui->comboTypeFilter->addItem("LED", "LED");
-    ui->comboTypeFilter->addItem("Condensador", "Condensador");
-    ui->comboTypeFilter->addItem("Circuito Integrado", "Circuito Integrado");
-    ui->comboTypeFilter->addItem("Cable Puente", "Cable Puente");
     ui->comboTypeFilter->addItem("Diodo", "Diodo");
+    ui->comboTypeFilter->addItem("Condensador (Todos)", "Condensador");
+    ui->comboTypeFilter->addItem("Condensador Cerámico", "Condensador Cerámico");
+    ui->comboTypeFilter->addItem("Condensador Electrolítico", "Condensador Electrolítico");
+    ui->comboTypeFilter->addItem("Pulsador", "Pulsador");
+    ui->comboTypeFilter->addItem("Potenciómetro", "Potenciómetro");
+    ui->comboTypeFilter->addItem("Zumbador", "Zumbador");
+    ui->comboTypeFilter->addItem("Cable Puente", "Cable Puente");
     ui->comboTypeFilter->blockSignals(false);
 }
 
@@ -658,6 +955,11 @@ bool MainWindow::loadPhotoFromFilePath(const QString& filePath)
 
     m_currentImagePath = filePath;
     m_currentPhotoId = -1;
+    m_zoomFactor = 1.0;
+    m_viewCenterNorm = QPointF(0.5, 0.5);
+    if (m_btnZoomReset) {
+        m_btnZoomReset->setText("100%");
+    }
     ui->listPhotos->clearSelection();
 
     updateActiveImageBanner(QFileInfo(filePath).fileName());
@@ -875,6 +1177,11 @@ void MainWindow::onPhotoHistorySelected()
                            .arg(savedConns.size());
 
     if (m_analyzer.loadImage(path)) {
+        m_zoomFactor = 1.0;
+        m_viewCenterNorm = QPointF(0.5, 0.5);
+        if (m_btnZoomReset) {
+            m_btnZoomReset->setText("100%");
+        }
         updateActiveImageBanner(QFileInfo(path).fileName());
         if (m_calibrationDialog && m_calibrationDialog->isVisible()) {
             m_calibrationDialog->refreshCalibration();
@@ -913,19 +1220,26 @@ void MainWindow::onQueryFilterChanged()
 {
     const QString typeFilter = ui->comboTypeFilter->currentData().toString();
     const QString nodeQuery = ui->lineEditNodeQuery->text().trimmed();
-    const bool hasActiveFilter = !typeFilter.isEmpty() || !nodeQuery.isEmpty();
+    const bool hasActiveFilter = !typeFilter.isEmpty() || !nodeQuery.isEmpty() || !m_hiddenComponentTypes.isEmpty();
 
+    QVector<pdi::ComponentRecord> allSourceComps;
     QVector<pdi::ComponentRecord> filteredComps;
     QVector<pdi::ConnectionRecord> filteredConns;
 
     if (m_currentPhotoId > 0) {
+        allSourceComps = m_db.getComponentsByPhoto(m_currentPhotoId);
         pdi::ComponentQueryFilter filter;
         filter.boxId = currentBoxId();
         filter.photoId = m_currentPhotoId;
         filter.typeSubstring = typeFilter;
         filter.nodeOrPinFilter = nodeQuery;
 
-        filteredComps = m_db.queryComponents(filter);
+        const QVector<pdi::ComponentRecord> dbFiltered = m_db.queryComponents(filter);
+        for (const auto& c : dbFiltered) {
+            if (!m_hiddenComponentTypes.contains(c.type)) {
+                filteredComps.append(c);
+            }
+        }
         const QVector<pdi::ConnectionRecord> allConns = m_db.getConnectionsByPhoto(m_currentPhotoId);
 
         QSet<int> visibleIds;
@@ -933,15 +1247,19 @@ void MainWindow::onQueryFilterChanged()
             visibleIds.insert(c.id);
         }
         for (const auto& conn : allConns) {
-            if (!hasActiveFilter || visibleIds.contains(conn.fromComponentId)
-                || visibleIds.contains(conn.toComponentId)) {
+            if (!hasActiveFilter || (visibleIds.contains(conn.fromComponentId)
+                && visibleIds.contains(conn.toComponentId))) {
                 filteredConns.append(conn);
             }
         }
     } else if (m_livePreviewResult.success) {
+        allSourceComps = m_livePreviewResult.detectedComponents;
         QSet<int> visiblePreviewIds;
         for (int i = 0; i < m_livePreviewResult.detectedComponents.size(); ++i) {
             const auto& c = m_livePreviewResult.detectedComponents[i];
+            if (m_hiddenComponentTypes.contains(c.type)) {
+                continue;
+            }
             if (!typeFilter.isEmpty() && !c.type.contains(typeFilter, Qt::CaseInsensitive)) {
                 continue;
             }
@@ -953,15 +1271,18 @@ void MainWindow::onQueryFilterChanged()
         }
 
         for (const auto& conn : m_livePreviewResult.detectedConnections) {
-            if (!hasActiveFilter || visiblePreviewIds.contains(conn.fromComponentId)
-                || visiblePreviewIds.contains(conn.toComponentId)) {
+            if (!hasActiveFilter || (visiblePreviewIds.contains(conn.fromComponentId)
+                && visiblePreviewIds.contains(conn.toComponentId))) {
                 filteredConns.append(conn);
             }
         }
     } else {
+        rebuildClassVisibilityMenu({});
         updateSelectedComponentCard(-1);
         return;
     }
+
+    rebuildClassVisibilityMenu(allSourceComps);
 
     const QVector<pdi::NodeTopologyRecord> topologies =
         pdi::ProtoboardAnalyzer::buildNodeTopology(filteredComps);
@@ -981,6 +1302,7 @@ void MainWindow::onClearQueryFilter()
     ui->lineEditNodeQuery->clear();
     ui->comboTypeFilter->blockSignals(false);
     ui->lineEditNodeQuery->blockSignals(false);
+    m_hiddenComponentTypes.clear();
 
     onQueryFilterChanged();
 }
@@ -1016,9 +1338,6 @@ void MainWindow::onComponentTableItemChanged(QTableWidgetItem* item)
     }
 
     const QString newVal = item->text().trimmed();
-    if (newVal.isEmpty()) {
-        return;
-    }
 
     m_displayedComponents[row].value = newVal;
     const int compId = m_displayedComponents[row].id;
@@ -1055,6 +1374,32 @@ void MainWindow::onToggleShowOriginal(bool /*checked*/)
 {
     int row = ui->tableComponents->currentRow();
     redrawCurrentCanvas(row);
+}
+
+void MainWindow::onOverlayOptionsChanged()
+{
+    int row = ui->tableComponents->currentRow();
+    redrawCurrentCanvas(row);
+}
+
+void MainWindow::onZoomIn()
+{
+    setZoomFactor(m_zoomFactor * 1.25, nullptr);
+}
+
+void MainWindow::onZoomOut()
+{
+    setZoomFactor(m_zoomFactor / 1.25, nullptr);
+}
+
+void MainWindow::onZoomReset()
+{
+    m_zoomFactor = 1.0;
+    m_viewCenterNorm = QPointF(0.5, 0.5);
+    if (m_btnZoomReset) {
+        m_btnZoomReset->setText("100%");
+    }
+    updateCanvasImage(m_currentDisplayedImage);
 }
 
 void MainWindow::onClearComponentSelection()
@@ -1123,10 +1468,11 @@ void MainWindow::updateSelectedComponentCard(int selectedRow)
 
     const auto& c = m_displayedComponents[selectedRow];
     const QString connSummary = formatComponentConnectionsSummary(c, m_displayedTopologies);
+    const QString valDisplay = c.value.isEmpty() ? QString("—") : c.value;
 
     ui->labelSelectedComponentDetail->setText(
         QString("<b>Componente:</b> %1 &nbsp;|&nbsp; <b>Tipo:</b> %2 &nbsp;|&nbsp; <b>Valor:</b> %3 &nbsp;|&nbsp; <b>Conexiones:</b> %4")
-            .arg(c.label, c.type, c.value, connSummary)
+            .arg(c.label, c.type, valDisplay, connSummary)
     );
 }
 
@@ -1221,8 +1567,13 @@ void MainWindow::redrawCurrentCanvas(int highlightRow)
     if (ui->chkShowOriginal->isChecked()) {
         updateCanvasImage(m_analyzer.getOriginalQImage());
     } else {
+        pdi::OverlayRenderOptions opts;
+        opts.showBoxes = !m_chkShowBoxes || m_chkShowBoxes->isChecked();
+        opts.showLabels = !m_chkShowLabels || m_chkShowLabels->isChecked();
+        opts.showValues = !m_chkShowValues || m_chkShowValues->isChecked();
+        opts.showBoardOutline = true;
         updateCanvasImage(
-            m_analyzer.renderComponentsOverlay(m_displayedComponents, m_lastBannerText, highlightRow)
+            m_analyzer.renderComponentsOverlay(m_displayedComponents, m_lastBannerText, highlightRow, opts)
         );
     }
 }
@@ -1345,8 +1696,42 @@ void MainWindow::updateCanvasImage(const QImage& img)
         return;
     }
 
-    QPixmap pix = QPixmap::fromImage(img);
-    ui->labelImageCanvas->setPixmap(
-        pix.scaled(ui->labelImageCanvas->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation)
-    );
+    const QSize lblSize = ui->labelImageCanvas->size();
+    const QSize imgSize = img.size();
+    if (lblSize.width() <= 2 || lblSize.height() <= 2 || imgSize.width() <= 0 || imgSize.height() <= 0) {
+        return;
+    }
+
+    const double baseScale = std::min(static_cast<double>(lblSize.width()) / imgSize.width(),
+                                      static_cast<double>(lblSize.height()) / imgSize.height());
+    const double effScale = baseScale * m_zoomFactor;
+
+    const double visW = std::min(static_cast<double>(imgSize.width()), lblSize.width() / effScale);
+    const double visH = std::min(static_cast<double>(imgSize.height()), lblSize.height() / effScale);
+
+    const double cx = m_viewCenterNorm.x() * imgSize.width();
+    const double cy = m_viewCenterNorm.y() * imgSize.height();
+    const double srcX = std::clamp(cx - visW * 0.5, 0.0, std::max(0.0, imgSize.width() - visW));
+    const double srcY = std::clamp(cy - visH * 0.5, 0.0, std::max(0.0, imgSize.height() - visH));
+
+    // Mantener centro normalizado acotado dentro de los márgenes válidos
+    m_viewCenterNorm = QPointF((srcX + visW * 0.5) / imgSize.width(),
+                               (srcY + visH * 0.5) / imgSize.height());
+
+    const double drawnW = visW * effScale;
+    const double drawnH = visH * effScale;
+    const double dstX = (lblSize.width() - drawnW) * 0.5;
+    const double dstY = (lblSize.height() - drawnH) * 0.5;
+
+    QPixmap viewportPix(lblSize);
+    viewportPix.fill(QColor(35, 35, 35));
+
+    QPainter painter(&viewportPix);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.drawImage(QRectF(dstX, dstY, drawnW, drawnH),
+                      img,
+                      QRectF(srcX, srcY, visW, visH));
+    painter.end();
+
+    ui->labelImageCanvas->setPixmap(viewportPix);
 }

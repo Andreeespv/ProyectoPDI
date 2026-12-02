@@ -5,12 +5,20 @@
 
 #include <QImage>
 #include <QMainWindow>
+#include <QPoint>
+#include <QPointF>
+#include <QSet>
 
+class QAction;
 class QActionGroup;
+class QCheckBox;
 class QDragEnterEvent;
 class QDropEvent;
 class QListWidgetItem;
+class QMenu;
+class QPushButton;
 class QTableWidgetItem;
+class QToolButton;
 
 namespace pdi {
 class GridCalibrationDialog;
@@ -52,6 +60,10 @@ private slots:
     void onComponentTableItemChanged(QTableWidgetItem* item);
     void onTopologyItemDoubleClicked(QListWidgetItem* item);
     void onToggleShowOriginal(bool checked);
+    void onOverlayOptionsChanged();
+    void onZoomIn();
+    void onZoomOut();
+    void onZoomReset();
     void onClearComponentSelection();
     void onShowQuickHelp();
 
@@ -65,6 +77,10 @@ private slots:
 private:
     void applyDesktopTheme();
     void setupTopMenus();
+    void setupViewerControls();
+    void rebuildClassVisibilityMenu(const QVector<pdi::ComponentRecord>& allComponents);
+    void setZoomFactor(double newZoom, const QPoint* anchorLabelPos = nullptr);
+    bool mapCanvasPosToImagePoint(const QPoint& labelPos, QPointF& outImgPt) const;
     bool loadPhotoFromFilePath(const QString& filePath);
     void updateActiveImageBanner(const QString& displayName);
     QString formatComponentConnectionsSummary(const pdi::ComponentRecord& comp,
@@ -98,4 +114,22 @@ private:
     QVector<pdi::ComponentRecord> m_displayedComponents;
     QVector<pdi::NodeTopologyRecord> m_displayedTopologies;
     int m_currentPhotoId = -1;
+
+    // Controles de limpieza visual y zoom del visor
+    QToolButton* m_btnClassVisibility = nullptr;
+    QMenu* m_menuClassVisibility = nullptr;
+    QSet<QString> m_hiddenComponentTypes;
+    QCheckBox* m_chkShowBoxes = nullptr;
+    QCheckBox* m_chkShowLabels = nullptr;
+    QCheckBox* m_chkShowValues = nullptr;
+    QPushButton* m_btnZoomOut = nullptr;
+    QPushButton* m_btnZoomReset = nullptr;
+    QPushButton* m_btnZoomIn = nullptr;
+
+    double m_zoomFactor = 1.0;
+    QPointF m_viewCenterNorm{0.5, 0.5};
+    bool m_isPanning = false;
+    bool m_panMoved = false;
+    QPoint m_panStartPos;
+    QPointF m_panStartCenterNorm{0.5, 0.5};
 };
