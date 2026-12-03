@@ -40,6 +40,10 @@ CMakeLists.txt.user*
 reporte_protoboard_foto_*.csv
 reporte_protoboard_foto_*.json
 reporte_protoboard_foto_*.cir
+Resultados/reporte_protoboard_foto_*
+
+# Directorios locales de prueba de cajas
+Caja Laboratorio/
 
 # Entornos virtuales Python y ejecuciones intermedias de entrenamiento YOLO
 .venv/
