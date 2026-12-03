@@ -20,6 +20,39 @@ namespace pdi {
 
 namespace {
 
+bool isBreadboardClassName(const QString& rawName)
+{
+    const QString lower = rawName.section('[', 0, 0).trimmed().toLower();
+    return (lower == "breadboard" || lower.contains("breadboard") || lower.contains("protoboard"));
+}
+
+bool isLegClassName(const QString& rawName)
+{
+    const QString lower = rawName.section('[', 0, 0).trimmed().toLower();
+    return (lower.contains("leg") || lower.contains("pata") || lower == "pin" || lower.endsWith(" pin"));
+}
+
+QString cleanBaseClassName(const QString& rawType)
+{
+    QString base = rawType.section('[', 0, 0).trimmed();
+    return base.isEmpty() ? rawType.trimmed() : base;
+}
+
+bool isIntegratedCircuitType(const QString& rawType)
+{
+    const QString lower = cleanBaseClassName(rawType).toLower();
+    if (isBreadboardClassName(lower) || isLegClassName(lower)) {
+        return false;
+    }
+    if (lower.contains("capacitor") || lower.contains("condensador") ||
+        lower.contains("ceramic") || lower.contains("cerámico") || lower.contains("ceramico") ||
+        lower.contains("electrolitic") || lower.contains("electrolytic") || lower.contains("electrolítico")) {
+        return false;
+    }
+    return (lower == "ic" || lower.startsWith("ic ") || lower.startsWith("ic_") ||
+            lower.startsWith("ic-") || lower.contains("integrado") || lower == "chip" || lower == "ic_chip");
+}
+
 cv::Scalar colorForClass(const QString& className)
 {
     const QString lower = className.toLower();
@@ -29,11 +62,17 @@ cv::Scalar colorForClass(const QString& className)
     if (lower.contains("led")) {
         return cv::Scalar(55, 45, 235); // Rojo brillante
     }
-    if (lower.contains("ic") || lower.contains("integrado")) {
-        return cv::Scalar(225, 120, 35); // Azul técnico
+    if (lower.contains("ceramic") || lower.contains("cerámico") || lower.contains("ceramico")) {
+        return cv::Scalar(160, 75, 215); // Violeta cerámico
+    }
+    if (lower.contains("electrolitic") || lower.contains("electrolytic") || lower.contains("electrolítico")) {
+        return cv::Scalar(195, 55, 140); // Violeta oscuro
     }
     if (lower.contains("capacitor") || lower.contains("condensador")) {
         return cv::Scalar(195, 55, 180); // Violeta
+    }
+    if (isIntegratedCircuitType(lower)) {
+        return cv::Scalar(225, 120, 35); // Azul técnico
     }
     if (lower.contains("diode") || lower.contains("diodo")) {
         return cv::Scalar(185, 175, 0); // Cian oscuro
@@ -55,10 +94,12 @@ QString shortPrefixForClass(const QString& className)
     const QString lower = className.toLower();
     if (lower.contains("resistor") || lower.contains("resistencia")) return "R";
     if (lower.contains("led")) return "LED";
-    if (lower.contains("ic") || lower.contains("integrado")) return "U";
-    if (lower.contains("capacitor") || lower.contains("condensador")) return "C";
+    if (lower.contains("capacitor") || lower.contains("condensador") ||
+        lower.contains("ceramic") || lower.contains("electrolitic") || lower.contains("electrolytic")) return "C";
+    if (isIntegratedCircuitType(lower)) return "U";
     if (lower.contains("diode") || lower.contains("diodo")) return "D";
-    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente") || lower.contains("line_area") || lower.contains("line area")) return "W";
+    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente") ||
+        lower.contains("line_area") || lower.contains("line area")) return "W";
     if (lower.contains("potentiometer") || lower.contains("potenciometro") || lower.contains("potenciómetro")) return "RV";
     if (lower.contains("button") || lower.contains("boton") || lower.contains("botón") || lower.contains("pulsador")) return "SW";
     if (lower.contains("buzzer") || lower.contains("zumbador")) return "BZ";
@@ -70,93 +111,278 @@ QString spanishTypeName(const QString& rawClassName)
     const QString lower = rawClassName.section('[', 0, 0).trimmed().toLower();
     if (lower.contains("resistor") || lower.contains("resistencia")) return "Resistencia";
     if (lower.contains("led")) return "LED";
-    if (lower.contains("ic") || lower.contains("integrado")) return "Circuito Integrado";
+    if (lower.contains("ceramic") || lower.contains("cerámico") || lower.contains("ceramico")) return "Condensador Cerámico";
+    if (lower.contains("electrolitic") || lower.contains("electrolytic") || lower.contains("electrolítico") || lower.contains("elec_cap")) return "Condensador Electrolítico";
     if (lower.contains("capacitor") || lower.contains("condensador")) return "Condensador";
+    if (isIntegratedCircuitType(lower)) return "Circuito Integrado";
     if (lower.contains("diode") || lower.contains("diodo")) return "Diodo";
-    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente") || lower.contains("line_area") || lower.contains("line area")) return "Cable Puente";
+    if (lower.contains("jumper") || lower.contains("cable") || lower.contains("puente") ||
+        lower.contains("line_area") || lower.contains("line area")) return "Cable Puente";
     if (lower.contains("potentiometer") || lower.contains("potenciometro") || lower.contains("potenciómetro")) return "Potenciómetro";
     if (lower.contains("button") || lower.contains("boton") || lower.contains("botón") || lower.contains("pulsador")) return "Pulsador";
     if (lower.contains("buzzer") || lower.contains("zumbador")) return "Zumbador";
     return rawClassName.section('[', 0, 0).trimmed();
 }
 
-QString cleanBaseClassName(const QString& rawType)
+QString detectLedColorFromRoi(const cv::Mat& bgrImg, const QRect& bbox)
 {
-    QString base = rawType.section('[', 0, 0).trimmed();
-    return base.isEmpty() ? rawType.trimmed() : base;
+    if (bgrImg.empty() || bbox.width() < 3 || bbox.height() < 3) {
+        return "Rojo";
+    }
+
+    const int x0 = std::clamp(bbox.x(), 0, bgrImg.cols - 1);
+    const int y0 = std::clamp(bbox.y(), 0, bgrImg.rows - 1);
+    const int w0 = std::clamp(bbox.width(), 1, bgrImg.cols - x0);
+    const int h0 = std::clamp(bbox.height(), 1, bgrImg.rows - y0);
+
+    // Recortar levemente el margen exterior para reducir plástico blanco de la protoboard y patas metálicas
+    const int mx = (w0 >= 10) ? static_cast<int>(std::round(w0 * 0.12)) : 0;
+    const int my = (h0 >= 10) ? static_cast<int>(std::round(h0 * 0.12)) : 0;
+    const cv::Rect coreRect(x0 + mx, y0 + my, std::max(1, w0 - 2 * mx), std::max(1, h0 - 2 * my));
+
+    const cv::Mat roiBgr = bgrImg(coreRect);
+    cv::Mat roiHsv;
+    cv::cvtColor(roiBgr, roiHsv, cv::COLOR_BGR2HSV);
+
+    auto accumulateVotes = [&](int minSat, double& wRed, double& wYellow, double& wGreen,
+                               double& wBlue, int& chromaticCount, double& sumV, int& brightLowSatCount) {
+        wRed = wYellow = wGreen = wBlue = 0.0;
+        chromaticCount = 0;
+        sumV = 0.0;
+        brightLowSatCount = 0;
+
+        for (int r = 0; r < roiHsv.rows; ++r) {
+            const cv::Vec3b* hsvRow = roiHsv.ptr<cv::Vec3b>(r);
+            const cv::Vec3b* bgrRow = roiBgr.ptr<cv::Vec3b>(r);
+            for (int c = 0; c < roiHsv.cols; ++c) {
+                const int H = hsvRow[c][0]; // [0..179]
+                const int S = hsvRow[c][1]; // [0..255]
+                const int V = hsvRow[c][2]; // [0..255]
+                if (V < 48) {
+                    continue; // Ignorar agujeros oscuros y sombras negras
+                }
+                sumV += V;
+
+                // Descartar reflejo especular quemado puro en el centro de la cúpula
+                if (V > 245 && S < 32) {
+                    ++brightLowSatCount;
+                    continue;
+                }
+
+                if (S < minSat) {
+                    if (V > 175 && S < 38) {
+                        ++brightLowSatCount;
+                    }
+                    continue;
+                }
+
+                const double B = bgrRow[c][0];
+                const double G = bgrRow[c][1];
+                const double R = bgrRow[c][2];
+                // Peso mayor a los píxeles más saturados del encapsulado plástico del LED
+                const double weight = (static_cast<double>(S) / 255.0) * (0.5 + 0.5 * (static_cast<double>(V) / 255.0));
+                ++chromaticCount;
+
+                // En OpenCV el Rojo envuelve ambos extremos del círculo de Hue (0..10 y 160..179)
+                if (H <= 9 || H >= 158) {
+                    wRed += weight;
+                } else if (H >= 10 && H <= 17) {
+                    // Zona frontera rojo-naranja/ámbar: decidir con razón R/G real
+                    if (R > G * 1.48 && R > B * 1.55) {
+                        wRed += weight;
+                    } else {
+                        wYellow += weight;
+                    }
+                } else if (H >= 18 && H <= 35) {
+                    wYellow += weight;
+                } else if (H >= 36 && H <= 88) {
+                    wGreen += weight;
+                } else if (H >= 89 && H <= 142) {
+                    wBlue += weight;
+                } else {
+                    // 143..157: magenta/rosado (típico de LED rojo saturado en cámaras de celular)
+                    if (R >= B * 0.95) {
+                        wRed += weight;
+                    } else {
+                        wBlue += weight * 0.5;
+                    }
+                }
+            }
+        }
+    };
+
+    double wRed = 0, wYellow = 0, wGreen = 0, wBlue = 0, sumV = 0;
+    int chromaticCount = 0, brightLowSatCount = 0;
+    const int totalPx = std::max(1, roiHsv.rows * roiHsv.cols);
+
+    accumulateVotes(65, wRed, wYellow, wGreen, wBlue, chromaticCount, sumV, brightLowSatCount);
+    if (chromaticCount < std::max(6, totalPx / 18)) {
+        // Cápsula difusa o transparente apagada con tinte suave: relajar umbral de saturación
+        accumulateVotes(35, wRed, wYellow, wGreen, wBlue, chromaticCount, sumV, brightLowSatCount);
+    }
+
+    if (chromaticCount < std::max(4, totalPx / 30)) {
+        if (brightLowSatCount > totalPx / 5 || (sumV / totalPx) > 155.0) {
+            return "Blanco";
+        }
+        return "Transparente";
+    }
+
+    const double maxVote = std::max({wRed, wYellow, wGreen, wBlue});
+    if (maxVote <= 0.0) {
+        return "Blanco";
+    }
+    if (maxVote == wRed) return "Rojo";
+    if (maxVote == wGreen) return "Verde";
+    if (maxVote == wYellow) return "Amarillo";
+    return "Azul";
 }
 
-bool isIntegratedCircuitType(const QString& rawType)
+QString detectResistorValueFromRoi(const cv::Mat& bgrImg, const QRect& bbox, int indexInType)
 {
-    const QString base = cleanBaseClassName(rawType).toLower();
-    return (base == "ic" || base.startsWith("ic ") || base.contains("integrado"));
+    static const QStringList fallbackValues = {
+        "220 Ω", "330 Ω", "1 kΩ", "4.7 kΩ", "10 kΩ", "100 Ω"
+    };
+    const QString fallback = fallbackValues[(std::max(1, indexInType) - 1) % fallbackValues.size()];
+
+    if (bgrImg.empty() || bbox.width() < 12 || bbox.height() < 6) {
+        return fallback;
+    }
+
+    const int x0 = std::clamp(bbox.x(), 0, bgrImg.cols - 1);
+    const int y0 = std::clamp(bbox.y(), 0, bgrImg.rows - 1);
+    const int w0 = std::clamp(bbox.width(), 1, bgrImg.cols - x0);
+    const int h0 = std::clamp(bbox.height(), 1, bgrImg.rows - y0);
+
+    cv::Mat roi = bgrImg(cv::Rect(x0, y0, w0, h0));
+    // Orientar siempre el eje largo en horizontal
+    if (roi.rows > roi.cols) {
+        cv::rotate(roi, roi, cv::ROTATE_90_CLOCKWISE);
+    }
+    if (roi.cols < 18 || roi.rows < 5) {
+        return fallback;
+    }
+
+    // Recortar franja central del cuerpo (excluyendo extremos de patas metálicas)
+    const int xStart = static_cast<int>(std::round(roi.cols * 0.20));
+    const int xLen = std::max(8, static_cast<int>(std::round(roi.cols * 0.60)));
+    const int yStart = static_cast<int>(std::round(roi.rows * 0.28));
+    const int yLen = std::max(3, static_cast<int>(std::round(roi.rows * 0.44)));
+    if (xStart + xLen > roi.cols || yStart + yLen > roi.rows) {
+        return fallback;
+    }
+
+    const cv::Mat stripBgr = roi(cv::Rect(xStart, yStart, xLen, yLen));
+    cv::Mat stripHsv;
+    cv::cvtColor(stripBgr, stripHsv, cv::COLOR_BGR2HSV);
+
+    // Perfil 1D promediado verticalmente a lo largo de la resistencia
+    const int L = stripBgr.cols;
+    std::vector<cv::Vec3d> bgrProf(static_cast<size_t>(L));
+    std::vector<cv::Vec3d> hsvProf(static_cast<size_t>(L));
+    std::vector<double> bVals, gVals, rVals;
+    for (int x = 0; x < L; ++x) {
+        cv::Scalar mb = cv::mean(stripBgr.col(x));
+        cv::Scalar mh = cv::mean(stripHsv.col(x));
+        bgrProf[static_cast<size_t>(x)] = cv::Vec3d(mb[0], mb[1], mb[2]);
+        hsvProf[static_cast<size_t>(x)] = cv::Vec3d(mh[0], mh[1], mh[2]);
+        bVals.push_back(mb[0]);
+        gVals.push_back(mb[1]);
+        rVals.push_back(mb[2]);
+    }
+
+    auto vecMedian = [](std::vector<double>& v) {
+        std::nth_element(v.begin(), v.begin() + static_cast<long>(v.size() / 2), v.end());
+        return v[v.size() / 2];
+    };
+    const cv::Vec3d bodyBgr(vecMedian(bVals), vecMedian(gVals), vecMedian(rVals));
+
+    std::vector<double> diff(static_cast<size_t>(L), 0.0);
+    for (int x = 0; x < L; ++x) {
+        const cv::Vec3d d = bgrProf[static_cast<size_t>(x)] - bodyBgr;
+        diff[static_cast<size_t>(x)] = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    }
+
+    // Buscar picos locales correspondientes a bandas de color
+    const int minSep = std::max(2, L / 9);
+    std::vector<int> peaks;
+    for (int x = 1; x + 1 < L; ++x) {
+        if (diff[static_cast<size_t>(x)] >= 26.0 &&
+            diff[static_cast<size_t>(x)] >= diff[static_cast<size_t>(x - 1)] &&
+            diff[static_cast<size_t>(x)] >= diff[static_cast<size_t>(x + 1)]) {
+            if (!peaks.empty() && (x - peaks.back()) < minSep) {
+                if (diff[static_cast<size_t>(x)] > diff[static_cast<size_t>(peaks.back())]) {
+                    peaks.back() = x;
+                }
+            } else {
+                peaks.push_back(x);
+            }
+        }
+    }
+
+    if (peaks.size() < 3) {
+        return fallback;
+    }
+
+    auto classifyBandDigit = [&](int x) -> int {
+        const double H = hsvProf[static_cast<size_t>(x)][0];
+        const double S = hsvProf[static_cast<size_t>(x)][1];
+        const double V = hsvProf[static_cast<size_t>(x)][2];
+        const double R = bgrProf[static_cast<size_t>(x)][2];
+        const double G = bgrProf[static_cast<size_t>(x)][1];
+
+        if (V < 58.0) return 0; // Negro
+        if (S < 42.0) {
+            return (V > 185.0) ? 9 : 8; // Blanco o Gris
+        }
+        if (V < 125.0 && (H <= 22.0 || H >= 165.0)) return 1; // Café / Marrón
+        if (H <= 9.0 || H >= 162.0) return 2; // Rojo
+        if (H <= 19.0) return (R > G * 1.45) ? 2 : 3; // Rojo o Naranja
+        if (H <= 35.0) return 4; // Amarillo
+        if (H <= 86.0) return 5; // Verde
+        if (H <= 132.0) return 6; // Azul
+        return 7; // Violeta
+    };
+
+    const int d1 = classifyBandDigit(peaks[0]);
+    const int d2 = classifyBandDigit(peaks[1]);
+    const int mult = std::clamp(classifyBandDigit(peaks[2]), 0, 5);
+    if (d1 == 0) {
+        return fallback;
+    }
+
+    const double rawOhms = (d1 * 10 + d2) * std::pow(10.0, mult);
+    static const struct { double ohms; const char* text; } kStandardE12[] = {
+        {10.0, "10 Ω"}, {22.0, "22 Ω"}, {47.0, "47 Ω"},
+        {100.0, "100 Ω"}, {220.0, "220 Ω"}, {330.0, "330 Ω"}, {470.0, "470 Ω"}, {680.0, "680 Ω"},
+        {1000.0, "1 kΩ"}, {2200.0, "2.2 kΩ"}, {3300.0, "3.3 kΩ"}, {4700.0, "4.7 kΩ"}, {6800.0, "6.8 kΩ"},
+        {10000.0, "10 kΩ"}, {22000.0, "22 kΩ"}, {47000.0, "47 kΩ"}, {100000.0, "100 kΩ"}
+    };
+
+    double bestLogDist = 1e9;
+    QString bestText = fallback;
+    for (const auto& entry : kStandardE12) {
+        const double logDist = std::abs(std::log10(std::max(1.0, rawOhms)) - std::log10(entry.ohms));
+        if (logDist < bestLogDist) {
+            bestLogDist = logDist;
+            bestText = QString::fromUtf8(entry.text);
+        }
+    }
+    return bestText;
 }
 
 QString estimateComponentValue(const QString& rawClassName, int indexInType, const QRect& bbox,
-                               const cv::Mat& bgrImg, const QString& pinA)
+                               const cv::Mat& bgrImg, const QString& /*pinA*/)
 {
     const QString espType = spanishTypeName(rawClassName);
     if (espType == "Resistencia") {
-        static const QStringList stdResValues = {
-            "220 Ω", "1 kΩ", "10 kΩ", "4.7 kΩ", "330 Ω", "100 kΩ"
-        };
-        return stdResValues[(std::max(1, indexInType) - 1) % stdResValues.size()];
-    }
-    if (espType == "Condensador") {
-        const int area = bbox.width() * bbox.height();
-        if (area > 1600) {
-            return (indexInType % 2 == 1) ? "10 µF (Electrolítico)" : "100 µF (Electrolítico)";
-        }
-        return (indexInType % 2 == 1) ? "100 nF (Cerámico)" : "10 nF (Cerámico)";
+        return detectResistorValueFromRoi(bgrImg, bbox, indexInType);
     }
     if (espType == "LED") {
-        if (!bgrImg.empty()) {
-            cv::Rect roiRect(
-                std::clamp(bbox.x(), 0, bgrImg.cols - 1),
-                std::clamp(bbox.y(), 0, bgrImg.rows - 1),
-                std::clamp(bbox.width(), 1, bgrImg.cols - std::clamp(bbox.x(), 0, bgrImg.cols - 1)),
-                std::clamp(bbox.height(), 1, bgrImg.rows - std::clamp(bbox.y(), 0, bgrImg.rows - 1))
-            );
-            cv::Mat roiHsv;
-            cv::cvtColor(bgrImg(roiRect), roiHsv, cv::COLOR_BGR2HSV);
-            cv::Scalar meanHsv = cv::mean(roiHsv);
-            double h = meanHsv[0];
-            if (h >= 38.0 && h <= 88.0) {
-                return "Verde (2.2 V)";
-            }
-            if (h >= 18.0 && h < 38.0) {
-                return "Amarillo (2.1 V)";
-            }
-            if (h > 92.0 && h <= 135.0) {
-                return "Azul (3.2 V)";
-            }
-        }
-        return "Rojo (2.0 V)";
+        return detectLedColorFromRoi(bgrImg, bbox);
     }
-    if (espType == "Circuito Integrado") {
-        const QStringList pins = ProtoboardAnalyzer::expandPinSpec(pinA);
-        const int totalPins = std::max(8, static_cast<int>(pins.size()) * 2);
-        if (totalPins == 8) {
-            return "NE555 (DIP-8)";
-        }
-        return QString("DIP-%1").arg(totalPins);
-    }
-    if (espType == "Diodo") {
-        return (indexInType % 2 == 1) ? "1N4148 (0.7 V)" : "1N4007 (0.7 V)";
-    }
-    if (espType == "Cable Puente") {
-        return "0 Ω (Continuidad)";
-    }
-    if (espType == "Potenciómetro") {
-        return "10 kΩ (Lineal)";
-    }
-    if (espType == "Pulsador") {
-        return "Táctil 4 pines (NO)";
-    }
-    if (espType == "Zumbador") {
-        return "5 V (Piezoeléctrico)";
-    }
-    return "Estándar";
+    // Para el resto de componentes no se estiman valores numéricos ni etiquetas ficticias
+    return QString();
 }
 
 std::vector<cv::Point2f> orderQuadCorners(const std::vector<cv::Point2f>& pts)
@@ -597,7 +823,52 @@ bool ProtoboardAnalyzer::loadImage(const QString& filePath)
     m_boardDetected = false;
     m_detectedBoardRect = QRect();
     m_detectedBoardQuad.clear();
+    m_manualCorners.clear();
+    invalidateCalibration();
     return true;
+}
+
+void ProtoboardAnalyzer::invalidateCalibration()
+{
+    m_calibrationReady = false;
+    m_calibration = BoardCalibration();
+}
+
+void ProtoboardAnalyzer::setManualBoardCorners(const QVector<QPointF>& corners)
+{
+    if (corners.size() != 4) {
+        return;
+    }
+    m_manualCorners.clear();
+    for (const QPointF& p : corners) {
+        m_manualCorners.emplace_back(static_cast<float>(p.x()), static_cast<float>(p.y()));
+    }
+    invalidateCalibration();
+}
+
+void ProtoboardAnalyzer::clearManualBoardCorners()
+{
+    m_manualCorners.clear();
+    invalidateCalibration();
+}
+
+const BoardCalibration& ProtoboardAnalyzer::boardCalibration() const
+{
+    if (!m_calibrationReady && !m_originalMat.empty()) {
+        m_calibration = BoardCalibrator::calibrate(m_originalMat, m_manualCorners);
+        m_calibrationReady = true;
+    }
+    return m_calibration;
+}
+
+QVector<QPointF> ProtoboardAnalyzer::currentBoardCorners() const
+{
+    QVector<QPointF> out;
+    const BoardCalibration& cal = boardCalibration();
+    for (const auto& p : cal.quad) {
+        out.append(QPointF(p.x, p.y));
+    }
+    return out;
 }
 
 void ProtoboardAnalyzer::generateDemoBoard()
@@ -653,6 +924,8 @@ void ProtoboardAnalyzer::generateDemoBoard()
 
     m_currentImagePath = "DEMO_SYNTHETIC_BOARD";
     m_annotatedMat = m_originalMat.clone();
+    m_manualCorners.clear();
+    invalidateCalibration();
     m_boardDetected = true;
     m_detectedBoardRect = QRect(0, 0, m_originalMat.cols, m_originalMat.rows);
     m_detectedBoardQuad = {
@@ -672,6 +945,21 @@ bool ProtoboardAnalyzer::detectProtoboardByHoleGrid(cv::Rect& outBoardRect,
 
     const int origW = m_originalMat.cols;
     const int origH = m_originalMat.rows;
+
+    // Calibración geométrica real (contorno detectado o esquinas manuales del usuario): si la
+    // grilla se ajustó a los agujeros, su contorno es la región más precisa de la placa.
+    {
+        const BoardCalibration& cal = boardCalibration();
+        if (cal.valid && cal.lattice.valid && cal.quad.size() == 4) {
+            const cv::Rect r = cv::boundingRect(cal.quad) & cv::Rect(0, 0, origW, origH);
+            if (r.area() > 0) {
+                outBoardRect = r;
+                outQuad = cal.quad;
+                return true;
+            }
+        }
+    }
+
     const int workW = 800;
     const int workH = std::max(200, static_cast<int>(std::round(static_cast<double>(origH) * workW / origW)));
 
@@ -898,6 +1186,18 @@ bool ProtoboardAnalyzer::isComponentInsideProtoboard(const cv::Rect& compBox,
 
 QString ProtoboardAnalyzer::mapBoardPointToGridPin(int x, int y, int imgW, int imgH) const
 {
+    // 1. Grilla real ajustada a los agujeros detectados (homografía + agujero más cercano)
+    if (!m_originalMat.empty() && imgW == m_originalMat.cols && imgH == m_originalMat.rows) {
+        const BoardCalibration& cal = boardCalibration();
+        if (cal.valid && cal.lattice.valid) {
+            const LatticeHit hit = cal.mapImagePoint(cv::Point2f(static_cast<float>(x), static_cast<float>(y)));
+            if (hit.valid) {
+                return QString::fromStdString(hit.hole);
+            }
+        }
+    }
+
+    // 2. Respaldo: rectángulo de la placa estirado al modelo canónico 800x500
     if (!m_boardDetected || m_detectedBoardRect.isEmpty()) {
         return mapPointToGridPin(x, y, imgW, imgH);
     }
@@ -907,17 +1207,64 @@ QString ProtoboardAnalyzer::mapBoardPointToGridPin(int x, int y, int imgW, int i
     const double bw = std::max(1, m_detectedBoardRect.width());
     const double bh = std::max(1, m_detectedBoardRect.height());
 
-    // Si la protoboard cubre casi todo el encuadre (ej. Demo sintética o recorte exacto), mantener mapeo directo
-    if (bw >= 0.92 * imgW && bh >= 0.92 * imgH && bx <= 0.04 * imgW && by <= 0.04 * imgH) {
+    // Si es el tablero sintético de demostración, mantener su mapeo directo de 35 columnas
+    if (m_currentImagePath == "DEMO_SYNTHETIC_BOARD") {
         return mapPointToGridPin(x, y, imgW, imgH);
     }
 
-    // Mapear coordenadas relativas dentro de la protoboard detectada al modelo canónico 800x500
-    const double relX = std::clamp((x - bx) / bw, 0.0, 1.0);
-    const double relY = std::clamp((y - by) / bh, 0.0, 1.0);
-    const int canonX = static_cast<int>(std::round(36.0 + relX * 728.0));
-    const int canonY = static_cast<int>(std::round(28.0 + relY * 444.0));
-    return mapPointToGridPin(canonX, canonY, 800, 500);
+    // Respaldo geométrico adaptado al estándar comercial de protoboards (11, 17, 30 o 63 columnas)
+    const double longSide = std::max(bw, bh);
+    const double shortSide = std::max(1.0, std::min(bw, bh));
+    const double boardAspect = longSide / shortSide;
+
+    int stdCols = 30;
+    bool hasPowerBuses = true;
+    if (boardAspect < 1.15) {
+        stdCols = 11;
+        hasPowerBuses = false;
+    } else if (boardAspect < 1.95) {
+        stdCols = 17;
+        hasPowerBuses = false;
+    } else if (boardAspect < 3.60) {
+        stdCols = 30;
+        hasPowerBuses = true;
+    } else {
+        stdCols = 63;
+        hasPowerBuses = true;
+    }
+
+    double relAlong = (bw >= bh) ? ((x - bx) / bw) : ((y - by) / bh);
+    double relAcross = (bw >= bh) ? ((y - by) / bh) : ((x - bx) / bw);
+    relAlong = std::clamp((relAlong - 0.045) / 0.91, 0.0, 1.0);
+    relAcross = std::clamp(relAcross, 0.0, 1.0);
+
+    const int col = std::clamp(static_cast<int>(std::round(relAlong * (stdCols - 1))) + 1, 1, stdCols);
+
+    if (hasPowerBuses) {
+        if (relAcross < 0.18) {
+            return (relAcross < 0.115) ? "BUS+ (Sup)" : "BUS- (Sup)";
+        }
+        if (relAcross > 0.82) {
+            return (relAcross < 0.885) ? "BUS+ (Inf)" : "BUS- (Inf)";
+        }
+        if (relAcross < 0.50) {
+            static const char rowsTop[] = {'A', 'B', 'C', 'D', 'E'};
+            const int rIdx = std::clamp(static_cast<int>(std::round(((relAcross - 0.22) / 0.24) * 4.0)), 0, 4);
+            return QString("%1%2").arg(rowsTop[rIdx]).arg(col);
+        }
+        static const char rowsBot[] = {'F', 'G', 'H', 'I', 'J'};
+        const int rIdx = std::clamp(static_cast<int>(std::round(((relAcross - 0.54) / 0.24) * 4.0)), 0, 4);
+        return QString("%1%2").arg(rowsBot[rIdx]).arg(col);
+    } else {
+        if (relAcross < 0.50) {
+            static const char rowsTop[] = {'A', 'B', 'C', 'D', 'E'};
+            const int rIdx = std::clamp(static_cast<int>(std::round(((relAcross - 0.08) / 0.36) * 4.0)), 0, 4);
+            return QString("%1%2").arg(rowsTop[rIdx]).arg(col);
+        }
+        static const char rowsBot[] = {'F', 'G', 'H', 'I', 'J'};
+        const int rIdx = std::clamp(static_cast<int>(std::round(((relAcross - 0.56) / 0.36) * 4.0)), 0, 4);
+        return QString("%1%2").arg(rowsBot[rIdx]).arg(col);
+    }
 }
 
 QString ProtoboardAnalyzer::mapPointToGridPin(int x, int y, int imgW, int imgH)
@@ -1116,6 +1463,46 @@ void ProtoboardAnalyzer::assignComponentPins(ComponentRecord& comp, int imgW, in
     const QRect& box = comp.boundingBox;
 
     if (isIntegratedCircuitType(comp.type)) {
+        // Con la grilla real: columnas cuyo eje cae dentro del cuerpo del IC (en la placa rectificada)
+        if (!m_originalMat.empty() && imgW == m_originalMat.cols && imgH == m_originalMat.rows) {
+            const BoardCalibration& cal = boardCalibration();
+            if (cal.valid && cal.lattice.valid) {
+                const HoleLattice& L = cal.lattice;
+                const std::vector<cv::Point2f> corners = {
+                    cv::Point2f(static_cast<float>(box.left()), static_cast<float>(box.top())),
+                    cv::Point2f(static_cast<float>(box.right()), static_cast<float>(box.top())),
+                    cv::Point2f(static_cast<float>(box.right()), static_cast<float>(box.bottom())),
+                    cv::Point2f(static_cast<float>(box.left()), static_cast<float>(box.bottom()))};
+                std::vector<cv::Point2f> rc;
+                cv::perspectiveTransform(corners, rc, cal.H);
+                const cv::Rect2f rr = cv::boundingRect(rc);
+                const double margin = 0.2 * L.pitchX;
+                int first = -1, last = -1, nearest = 0;
+                double nearestD = 1e18;
+                for (int c = 0; c < L.numCols; ++c) {
+                    const double cx = 0.5 * (L.node(4, c).x + L.node(5, c).x);
+                    if (cx >= rr.x + margin && cx <= rr.x + rr.width - margin) {
+                        if (first < 0) first = c;
+                        last = c;
+                    }
+                    const double d = std::abs(cx - (rr.x + rr.width * 0.5));
+                    if (d < nearestD) {
+                        nearestD = d;
+                        nearest = c;
+                    }
+                }
+                if (first < 0) first = last = nearest;
+                if (first == last) {
+                    comp.pinA = QString("E%1").arg(first + 1);
+                    comp.pinB = QString("F%1").arg(first + 1);
+                } else {
+                    comp.pinA = QString("E%1..E%2").arg(first + 1).arg(last + 1);
+                    comp.pinB = QString("F%1..F%2").arg(first + 1).arg(last + 1);
+                }
+                return;
+            }
+        }
+
         double normX1 = box.x() + 7;
         double normX2 = box.x() + box.width() - 7;
         if (m_boardDetected && !m_detectedBoardRect.isEmpty()) {
@@ -1245,7 +1632,7 @@ void ProtoboardAnalyzer::assignComponentPins(ComponentRecord& comp, int imgW, in
         cv::Rect validBox = (cRect & paddedBoard).area() > 0 ? (cRect & paddedBoard) : cRect;
         const bool isTallProtruding = (m_boardDetected && !m_detectedBoardRect.isEmpty() &&
                                        y < m_detectedBoardRect.y() &&
-                                       (comp.type == "Condensador" || comp.type == "LED"));
+                                       (comp.type.startsWith("Condensador") || comp.type == "LED"));
         if (isTallProtruding) {
             // Componente cilíndrico alto en perspectiva 3D: los terminales insertan en su base inferior
             int baseY = std::min(paddedBoard.y + paddedBoard.height - 2, y + h - std::max(2, h / 14));
@@ -1348,14 +1735,13 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
                 activeNames = m_classNames;
             }
 
-            int breadboardClassIdx = -1;
-            int legClassIdx = -1;
+            QSet<int> breadboardClassIds;
+            QSet<int> legClassIds;
             for (int c = 0; c < activeNames.size(); ++c) {
-                const QString nm = activeNames[c].toLower();
-                if (nm == "breadboard" || nm.contains("protoboard")) {
-                    breadboardClassIdx = c;
-                } else if (nm.contains("leg") || nm.contains("pata") || nm.contains("pin")) {
-                    legClassIdx = c;
+                if (isBreadboardClassName(activeNames[c])) {
+                    breadboardClassIds.insert(c);
+                } else if (isLegClassName(activeNames[c])) {
+                    legClassIds.insert(c);
                 }
             }
 
@@ -1393,7 +1779,7 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
                     }
                 }
 
-                if (bestClass == breadboardClassIdx) {
+                if (breadboardClassIds.contains(bestClass)) {
                     if (bestScore >= auxFloor) {
                         boardCandBoxes.push_back(decodeBox(rowPtr));
                         boardCandScores.push_back(bestScore);
@@ -1401,7 +1787,7 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
                     continue;
                 }
 
-                if (bestClass == legClassIdx) {
+                if (legClassIds.contains(bestClass)) {
                     if (bestScore >= auxFloor) {
                         legCandBoxes.push_back(decodeBox(rowPtr));
                         legCandScores.push_back(bestScore);
@@ -1505,13 +1891,12 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
             const int bh = std::clamp(parts[7].toInt(), 4, origH - by);
             const cv::Rect rect(bx, by, bw, bh);
 
-            const QString lowerName = cname.toLower();
-            if (lowerName == "breadboard" || lowerName.contains("protoboard")) {
+            if (isBreadboardClassName(cname)) {
                 if (score >= auxFloor) {
                     boardCandBoxes.push_back(rect);
                     boardCandScores.push_back(score);
                 }
-            } else if (lowerName.contains("leg") || lowerName.contains("pata") || lowerName.contains("pin")) {
+            } else if (isLegClassName(cname)) {
                 if (score >= auxFloor) {
                     legCandBoxes.push_back(rect);
                     legCandScores.push_back(score);
@@ -1674,6 +2059,12 @@ bool ProtoboardAnalyzer::analyzeWithOnnxModel(int boxId, int photoId, AnalysisRe
         const QString className = (clsId >= 0 && clsId < activeNames.size())
                                       ? activeNames[clsId]
                                       : QString("Class-%1").arg(clsId);
+        if (isBreadboardClassName(className) || isLegClassName(className)) {
+            continue;
+        }
+        if (m_currentImagePath != "DEMO_SYNTHETIC_BOARD" && isIntegratedCircuitType(className)) {
+            continue;
+        }
         const cv::Rect& b = rawBoxes[idx];
 
         const QString prefix = shortPrefixForClass(className);
@@ -1988,7 +2379,8 @@ bool ProtoboardAnalyzer::analyzeWithClassicalVision(int boxId, int photoId, Anal
 void ProtoboardAnalyzer::drawAnnotationsOnMat(cv::Mat& canvas,
                                               const QVector<ComponentRecord>& components,
                                               const QString& bannerText,
-                                              int highlightIndex) const
+                                              int highlightIndex,
+                                              const OverlayRenderOptions& options) const
 {
     if (canvas.empty()) {
         return;
@@ -1999,7 +2391,7 @@ void ProtoboardAnalyzer::drawAnnotationsOnMat(cv::Mat& canvas,
     const double fontScale = 0.42 * resScale;
 
     // Dibujar delimitación de la Protoboard detectada
-    if (m_boardDetected && !m_detectedBoardRect.isEmpty()) {
+    if (options.showBoardOutline && m_boardDetected && !m_detectedBoardRect.isEmpty()) {
         int bx1 = std::clamp(m_detectedBoardRect.x(), 2, canvas.cols - 3);
         int by1 = std::clamp(m_detectedBoardRect.y(), 2, canvas.rows - 3);
         int bx2 = std::clamp(m_detectedBoardRect.x() + m_detectedBoardRect.width(), bx1 + 4, canvas.cols - 3);
@@ -2021,16 +2413,18 @@ void ProtoboardAnalyzer::drawAnnotationsOnMat(cv::Mat& canvas,
         cv::line(canvas, cv::Point(bx2, by2), cv::Point(bx2 - cornerLen, by2), boardColor, cThick, cv::LINE_AA);
         cv::line(canvas, cv::Point(bx2, by2), cv::Point(bx2, by2 - cornerLen), boardColor, cThick, cv::LINE_AA);
 
-        const std::string protoTag = "Protoboard";
-        int bBase = 0;
-        cv::Size ptSz = cv::getTextSize(protoTag, cv::FONT_HERSHEY_SIMPLEX, fontScale, 1, &bBase);
-        int tagH = ptSz.height + static_cast<int>(8 * resScale);
-        int tagY = (by1 > tagH + 40) ? (by1 - tagH) : (by2 - tagH - 4);
-        int tagX = std::clamp(bx1, 4, std::max(4, canvas.cols - ptSz.width - 16));
-        cv::rectangle(canvas, cv::Rect(tagX, tagY, ptSz.width + 12, tagH), cv::Scalar(40, 115, 25), cv::FILLED);
-        cv::putText(canvas, protoTag, cv::Point(tagX + 6, tagY + tagH - static_cast<int>(4 * resScale)),
-                    cv::FONT_HERSHEY_SIMPLEX, fontScale, cv::Scalar(255, 255, 255),
-                    std::max(1, static_cast<int>(std::round(resScale))), cv::LINE_AA);
+        if (options.showLabels) {
+            const std::string protoTag = "Protoboard";
+            int bBase = 0;
+            cv::Size ptSz = cv::getTextSize(protoTag, cv::FONT_HERSHEY_SIMPLEX, fontScale, 1, &bBase);
+            int tagH = ptSz.height + static_cast<int>(8 * resScale);
+            int tagY = (by1 > tagH + 40) ? (by1 - tagH) : (by2 - tagH - 4);
+            int tagX = std::clamp(bx1, 4, std::max(4, canvas.cols - ptSz.width - 16));
+            cv::rectangle(canvas, cv::Rect(tagX, tagY, ptSz.width + 12, tagH), cv::Scalar(40, 115, 25), cv::FILLED);
+            cv::putText(canvas, protoTag, cv::Point(tagX + 6, tagY + tagH - static_cast<int>(4 * resScale)),
+                        cv::FONT_HERSHEY_SIMPLEX, fontScale, cv::Scalar(255, 255, 255),
+                        std::max(1, static_cast<int>(std::round(resScale))), cv::LINE_AA);
+        }
     }
 
     for (int i = 0; i < components.size(); ++i) {
@@ -2054,50 +2448,63 @@ void ProtoboardAnalyzer::drawAnnotationsOnMat(cv::Mat& canvas,
                                    std::min(canvas.rows - std::max(0, cvBox.y - 4), cvBox.height + 8)),
                           cv::Scalar(255, 255, 0), boxThick + 2, cv::LINE_AA);
         }
-        cv::rectangle(canvas, cvBox, boxColor, boxThick, cv::LINE_AA);
+        if (options.showBoxes || isSelected) {
+            cv::rectangle(canvas, cvBox, boxColor, boxThick, cv::LINE_AA);
 
-        // Dibujar marcadores de inserción de terminales
-        cv::Point termA, termB;
-        if (isIntegratedCircuitType(baseClass)) {
-            termA = cv::Point(cvBox.x + 6, cvBox.y + 6);
-            termB = cv::Point(cvBox.x + cvBox.width - 6, cvBox.y + cvBox.height - 6);
-        } else if (cvBox.height > static_cast<int>(cvBox.width * 1.28)) {
-            termA = cv::Point(cvBox.x + cvBox.width / 2, cvBox.y + 3);
-            termB = cv::Point(cvBox.x + cvBox.width / 2, cvBox.y + cvBox.height - 3);
-        } else {
-            termA = cv::Point(cvBox.x + 3, cvBox.y + cvBox.height / 2);
-            termB = cv::Point(cvBox.x + cvBox.width - 3, cvBox.y + cvBox.height / 2);
+            // Dibujar marcadores de inserción de terminales
+            cv::Point termA, termB;
+            if (isIntegratedCircuitType(baseClass)) {
+                termA = cv::Point(cvBox.x + 6, cvBox.y + 6);
+                termB = cv::Point(cvBox.x + cvBox.width - 6, cvBox.y + cvBox.height - 6);
+            } else if (cvBox.height > static_cast<int>(cvBox.width * 1.28)) {
+                termA = cv::Point(cvBox.x + cvBox.width / 2, cvBox.y + 3);
+                termB = cv::Point(cvBox.x + cvBox.width / 2, cvBox.y + cvBox.height - 3);
+            } else {
+                termA = cv::Point(cvBox.x + 3, cvBox.y + cvBox.height / 2);
+                termB = cv::Point(cvBox.x + cvBox.width - 3, cvBox.y + cvBox.height / 2);
+            }
+
+            int pinRadius = std::max(4, static_cast<int>(std::round(4.0 * resScale)));
+            cv::circle(canvas, termA, pinRadius, cv::Scalar(255, 40, 0), cv::FILLED, cv::LINE_AA);
+            cv::circle(canvas, termB, pinRadius, cv::Scalar(255, 40, 0), cv::FILLED, cv::LINE_AA);
         }
 
-        int pinRadius = std::max(4, static_cast<int>(std::round(4.0 * resScale)));
-        cv::circle(canvas, termA, pinRadius, cv::Scalar(255, 40, 0), cv::FILLED, cv::LINE_AA);
-        cv::circle(canvas, termB, pinRadius, cv::Scalar(255, 40, 0), cv::FILLED, cv::LINE_AA);
+        QString asciiVal;
+        if (options.showValues) {
+            asciiVal = comp.value.section('(', 0, 0).trimmed();
+            asciiVal.replace("Ω", "Ohm");
+            asciiVal.replace("µF", "uF");
+        }
 
-        QString asciiVal = comp.value.section('(', 0, 0).trimmed();
-        asciiVal.replace("Ω", "Ohm");
-        asciiVal.replace("µF", "uF");
+        QString badgeLabel;
+        if (options.showLabels && !asciiVal.isEmpty()) {
+            badgeLabel = QString("%1 | %2 [%3-%4]").arg(comp.label, asciiVal, comp.pinA, comp.pinB);
+        } else if (options.showLabels) {
+            badgeLabel = QString("%1 [%2-%3]").arg(comp.label, comp.pinA, comp.pinB);
+        } else if (!asciiVal.isEmpty()) {
+            badgeLabel = asciiVal;
+        }
 
-        const QString badgeLabel = asciiVal.isEmpty()
-                                       ? QString("%1 [%2-%3]").arg(comp.label, comp.pinA, comp.pinB)
-                                       : QString("%1 | %2 [%3-%4]").arg(comp.label, asciiVal, comp.pinA, comp.pinB);
-        const std::string badgeText = badgeLabel.toStdString();
+        if (!badgeLabel.isEmpty()) {
+            const std::string badgeText = badgeLabel.toStdString();
 
-        int baseline = 0;
-        cv::Size textSize = cv::getTextSize(badgeText, cv::FONT_HERSHEY_SIMPLEX, fontScale, 1, &baseline);
-        int padH = std::max(6, static_cast<int>(6 * resScale));
-        int badgeY = std::max(textSize.height + padH + 28, cvBox.y);
-        int badgeX = std::clamp(cvBox.x, 4, std::max(4, canvas.cols - textSize.width - 12));
+            int baseline = 0;
+            cv::Size textSize = cv::getTextSize(badgeText, cv::FONT_HERSHEY_SIMPLEX, fontScale, 1, &baseline);
+            int padH = std::max(6, static_cast<int>(6 * resScale));
+            int badgeY = std::max(textSize.height + padH + 28, cvBox.y);
+            int badgeX = std::clamp(cvBox.x, 4, std::max(4, canvas.cols - textSize.width - 12));
 
-        cv::Scalar bgBadge = isSelected ? cv::Scalar(15, 95, 115) : boxColor;
-        cv::rectangle(canvas,
-                      cv::Rect(badgeX, badgeY - textSize.height - padH, textSize.width + 10, textSize.height + padH),
-                      bgBadge, cv::FILLED);
-        cv::putText(canvas, badgeText, cv::Point(badgeX + 5, badgeY - padH / 2 - 1),
-                    cv::FONT_HERSHEY_SIMPLEX, fontScale, cv::Scalar(255, 255, 255),
-                    std::max(1, static_cast<int>(std::round(resScale))), cv::LINE_AA);
+            cv::Scalar bgBadge = isSelected ? cv::Scalar(15, 95, 115) : boxColor;
+            cv::rectangle(canvas,
+                          cv::Rect(badgeX, badgeY - textSize.height - padH, textSize.width + 10, textSize.height + padH),
+                          bgBadge, cv::FILLED);
+            cv::putText(canvas, badgeText, cv::Point(badgeX + 5, badgeY - padH / 2 - 1),
+                        cv::FONT_HERSHEY_SIMPLEX, fontScale, cv::Scalar(255, 255, 255),
+                        std::max(1, static_cast<int>(std::round(resScale))), cv::LINE_AA);
+        }
     }
 
-    if (!bannerText.isEmpty()) {
+    if (!bannerText.isEmpty() && options.showLabels) {
         const std::string bStr = bannerText.toStdString();
         int baseline = 0;
         cv::Size bSize = cv::getTextSize(bStr, cv::FONT_HERSHEY_SIMPLEX, fontScale, 1, &baseline);
@@ -2240,7 +2647,8 @@ AnalysisResult ProtoboardAnalyzer::analyzeBoard(int boxId, int photoId)
 
 QImage ProtoboardAnalyzer::renderComponentsOverlay(const QVector<ComponentRecord>& components,
                                                    const QString& bannerText,
-                                                   int highlightIndex)
+                                                   int highlightIndex,
+                                                   const OverlayRenderOptions& options)
 {
     if (m_originalMat.empty()) {
         return QImage();
@@ -2255,7 +2663,7 @@ QImage ProtoboardAnalyzer::renderComponentsOverlay(const QVector<ComponentRecord
         }
     }
     m_annotatedMat = m_originalMat.clone();
-    drawAnnotationsOnMat(m_annotatedMat, components, bannerText, highlightIndex);
+    drawAnnotationsOnMat(m_annotatedMat, components, bannerText, highlightIndex, options);
     return cvMatToQImage(m_annotatedMat);
 }
 
@@ -2306,313 +2714,100 @@ bool ProtoboardAnalyzer::detectBreadboardQuad(const cv::Mat& bgr, std::vector<cv
 
 GridCalibrationResult ProtoboardAnalyzer::runGridCalibration(bool simulatePerspective)
 {
-    GridCalibrationResult cal;
+    GridCalibrationResult res;
     if (m_originalMat.empty()) {
         generateDemoBoard();
     }
 
-    const int W = 800;
-    const int H = 500;
-    cv::Mat baseBoard;
-    cv::resize(m_originalMat, baseBoard, cv::Size(W, H), 0, 0, cv::INTER_LINEAR);
-
-    const std::vector<cv::Point2f> canonicalCorners = {
-        cv::Point2f(0.0f, 0.0f),
-        cv::Point2f(static_cast<float>(W - 1), 0.0f),
-        cv::Point2f(static_cast<float>(W - 1), static_cast<float>(H - 1)),
-        cv::Point2f(0.0f, static_cast<float>(H - 1))
-    };
-
-    std::vector<cv::Point2f> detectedQuad;
-    cv::Mat step1Vis;
-    cv::Mat rectifiedMat;
-    cv::Mat homography;
-
+    // Entrada: la foto real, o (modo demostración) la foto deformada con una perspectiva simulada
+    // para mostrar que el sistema la detecta y la corrige por sí solo.
+    cv::Mat input = m_originalMat;
+    BoardCalibration simulated;
+    const BoardCalibration* cal = nullptr;
     if (simulatePerspective) {
-        detectedQuad = {
-            cv::Point2f(68.0f, 52.0f),
-            cv::Point2f(738.0f, 28.0f),
-            cv::Point2f(768.0f, 468.0f),
-            cv::Point2f(34.0f, 442.0f)
-        };
-
-        cv::Mat H_sim = cv::getPerspectiveTransform(canonicalCorners, detectedQuad);
-        step1Vis = cv::Mat(H, W, CV_8UC3, cv::Scalar(34, 37, 42));
-
-        for (int gx = 0; gx < W; gx += 40) {
-            cv::line(step1Vis, cv::Point(gx, 0), cv::Point(gx, H), cv::Scalar(46, 50, 56), 1);
-        }
-        for (int gy = 0; gy < H; gy += 40) {
-            cv::line(step1Vis, cv::Point(0, gy), cv::Point(W, gy), cv::Scalar(46, 50, 56), 1);
-        }
-
-        cv::warpPerspective(baseBoard, step1Vis, H_sim, cv::Size(W, H),
+        const int W = 1000;
+        const int H = std::max(300, static_cast<int>(std::round(W * static_cast<double>(m_originalMat.rows) /
+                                                                 std::max(1, m_originalMat.cols))));
+        const std::vector<cv::Point2f> src = {
+            cv::Point2f(0.0f, 0.0f), cv::Point2f(static_cast<float>(m_originalMat.cols - 1), 0.0f),
+            cv::Point2f(static_cast<float>(m_originalMat.cols - 1), static_cast<float>(m_originalMat.rows - 1)),
+            cv::Point2f(0.0f, static_cast<float>(m_originalMat.rows - 1))};
+        const std::vector<cv::Point2f> dst = {
+            cv::Point2f(0.085f * W, 0.10f * H), cv::Point2f(0.92f * W, 0.05f * H),
+            cv::Point2f(0.96f * W, 0.94f * H), cv::Point2f(0.04f * W, 0.88f * H)};
+        cv::Mat sim(H, W, CV_8UC3, cv::Scalar(42, 37, 34));
+        cv::warpPerspective(m_originalMat, sim, cv::getPerspectiveTransform(src, dst), sim.size(),
                             cv::INTER_LINEAR, cv::BORDER_TRANSPARENT);
-
-        homography = cv::getPerspectiveTransform(detectedQuad, canonicalCorners);
-        cv::warpPerspective(step1Vis, rectifiedMat, homography, cv::Size(W, H), cv::INTER_LINEAR);
-
-        double dx = detectedQuad[1].x - detectedQuad[0].x;
-        double dy = detectedQuad[1].y - detectedQuad[0].y;
-        cal.rotationAngle_deg = std::atan2(dy, dx) * 180.0 / CV_PI;
+        input = sim;
+        simulated = BoardCalibrator::calibrate(input);
+        cal = &simulated;
     } else {
-        step1Vis = baseBoard.clone();
-        if (detectBreadboardQuad(baseBoard, detectedQuad)) {
-            homography = cv::getPerspectiveTransform(detectedQuad, canonicalCorners);
-            cv::warpPerspective(baseBoard, rectifiedMat, homography, cv::Size(W, H), cv::INTER_LINEAR);
-            double dx = detectedQuad[1].x - detectedQuad[0].x;
-            double dy = detectedQuad[1].y - detectedQuad[0].y;
-            cal.rotationAngle_deg = std::atan2(dy, dx) * 180.0 / CV_PI;
-        } else {
-            detectedQuad = {
-                cv::Point2f(8.0f, 8.0f),
-                cv::Point2f(static_cast<float>(W - 9), 8.0f),
-                cv::Point2f(static_cast<float>(W - 9), static_cast<float>(H - 9)),
-                cv::Point2f(8.0f, static_cast<float>(H - 9))
-            };
-            homography = cv::Mat::eye(3, 3, CV_64F);
-            rectifiedMat = baseBoard.clone();
-            cal.rotationAngle_deg = 0.0;
-        }
+        cal = &boardCalibration();
     }
 
-    const std::vector<std::string> cornerLabels = {
-        "P1 (Origen Sup-Izq)", "P2 (Sup-Der)", "P3 (Inf-Der)", "P4 (Inf-Izq)"
-    };
-    for (size_t i = 0; i < 4; ++i) {
-        cv::Point pA(static_cast<int>(detectedQuad[i].x), static_cast<int>(detectedQuad[i].y));
-        cv::Point pB(static_cast<int>(detectedQuad[(i + 1) % 4].x), static_cast<int>(detectedQuad[(i + 1) % 4].y));
-        cv::line(step1Vis, pA, pB, cv::Scalar(0, 215, 255), 2, cv::LINE_AA);
+    cv::Mat s1, s2, s3, s4;
+    BoardCalibrator::renderStages(input, *cal, s1, s2, s3, s4);
+
+    const HoleLattice& L = cal->lattice;
+    res.success = cal->valid;
+    res.gridFitted = L.valid;
+    res.manualCorners = cal->manual;
+    res.refinedByGrid = cal->refinedByGrid;
+    res.cornersMethod = QString::fromStdString(cal->method);
+    res.gridFailReason = QString::fromStdString(L.failReason);
+    res.detectedHolesCount = static_cast<int>(L.holes.size());
+    res.matchedHolesCount = L.matchedHoles;
+    res.columnsCount = L.valid ? L.numCols : 0;
+    res.rowsCount = L.valid ? 10 : 0;
+    for (bool b : L.busPresent) {
+        res.busRowsCount += (L.valid && b) ? 1 : 0;
     }
-    cv::line(step1Vis,
-             cv::Point(static_cast<int>(detectedQuad[0].x), static_cast<int>(detectedQuad[0].y)),
-             cv::Point(static_cast<int>(detectedQuad[2].x), static_cast<int>(detectedQuad[2].y)),
-             cv::Scalar(255, 180, 0), 1, cv::LINE_AA);
-    cv::line(step1Vis,
-             cv::Point(static_cast<int>(detectedQuad[1].x), static_cast<int>(detectedQuad[1].y)),
-             cv::Point(static_cast<int>(detectedQuad[3].x), static_cast<int>(detectedQuad[3].y)),
-             cv::Scalar(255, 180, 0), 1, cv::LINE_AA);
-
-    for (size_t i = 0; i < 4; ++i) {
-        cv::Point pt(static_cast<int>(detectedQuad[i].x), static_cast<int>(detectedQuad[i].y));
-        cv::circle(step1Vis, pt, 8, cv::Scalar(0, 0, 255), cv::FILLED, cv::LINE_AA);
-        cv::circle(step1Vis, pt, 11, cv::Scalar(255, 255, 255), 2, cv::LINE_AA);
-
-        int textX = std::clamp(pt.x - 20, 10, W - 185);
-        int textY = (i < 2) ? std::max(22, pt.y - 14) : std::min(H - 10, pt.y + 24);
-        cv::putText(step1Vis, cornerLabels[i], cv::Point(textX, textY),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(0, 255, 255), 2, cv::LINE_AA);
-        cv::putText(step1Vis, cornerLabels[i], cv::Point(textX, textY),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(20, 20, 20), 1, cv::LINE_AA);
-    }
-
-    cv::rectangle(step1Vis, cv::Rect(10, 8, 505, 26), cv::Scalar(25, 25, 25), cv::FILLED);
-    cv::putText(step1Vis,
-                QString("ETAPA 1: Contorno de Placa y Esquinas Fiduciales (Inclinacion: %1 deg)")
-                    .arg(cal.rotationAngle_deg, 0, 'f', 2)
-                    .toStdString(),
-                cv::Point(16, 26), cv::FONT_HERSHEY_SIMPLEX, 0.45, cv::Scalar(80, 230, 255), 1, cv::LINE_AA);
-
-    cv::Mat step2Vis = rectifiedMat.clone();
-    const double pitchX = 20.0;
-    const double pitchY = 25.0;
-    const double scalePxPerMm = pitchX / 2.54;
-
-    cv::rectangle(step2Vis, cv::Rect(0, 0, W, 32), cv::Scalar(35, 40, 48), cv::FILLED);
-    for (int x = 60; x <= 740; x += 20) {
-        int colIdx = (x - 60) / 20 + 1;
-        int tickH = (colIdx % 5 == 0) ? 12 : 6;
-        cv::line(step2Vis, cv::Point(x, 32 - tickH), cv::Point(x, 32), cv::Scalar(120, 220, 255), 1);
-        if (colIdx % 5 == 0 || colIdx == 1) {
-            double mm = (colIdx - 1) * 2.54;
-            std::string label = QString("%1mm").arg(mm, 0, 'f', 1).toStdString();
-            cv::putText(step2Vis, label, cv::Point(x - 14, 15),
-                        cv::FONT_HERSHEY_SIMPLEX, 0.34, cv::Scalar(220, 240, 255), 1, cv::LINE_AA);
-        }
-    }
-
-    cv::rectangle(step2Vis, cv::Rect(0, 32, 36, H - 32), cv::Scalar(35, 40, 48), cv::FILLED);
-    for (int y = 60; y < H; y += 25) {
-        cv::line(step2Vis, cv::Point(26, y), cv::Point(36, y), cv::Scalar(120, 220, 255), 1);
-        cv::putText(step2Vis, std::to_string(y), cv::Point(2, y + 4),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.32, cv::Scalar(200, 220, 240), 1, cv::LINE_AA);
-    }
-
-    cv::arrowedLine(step2Vis, cv::Point(60, 110), cv::Point(160, 110), cv::Scalar(0, 0, 255), 2, cv::LINE_AA, 0, 0.15);
-    cv::arrowedLine(step2Vis, cv::Point(60, 110), cv::Point(60, 210), cv::Scalar(0, 180, 0), 2, cv::LINE_AA, 0, 0.15);
-    cv::putText(step2Vis, "+X (10 pines = 25.4 mm)", cv::Point(75, 102),
-                cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(0, 0, 220), 1, cv::LINE_AA);
-    cv::putText(step2Vis, "+Y", cv::Point(40, 195),
-                cv::FONT_HERSHEY_SIMPLEX, 0.42, cv::Scalar(0, 150, 0), 1, cv::LINE_AA);
-
-    cv::rectangle(step2Vis, cv::Rect(44, H - 34, 520, 26), cv::Scalar(25, 25, 25), cv::FILLED);
-    cv::putText(step2Vis,
-                QString("ETAPA 2: Plano Rectificado por Homografia | Escala: %1 px/mm (Paso 2.54 mm)")
-                    .arg(scalePxPerMm, 0, 'f', 2)
-                    .toStdString(),
-                cv::Point(52, H - 16), cv::FONT_HERSHEY_SIMPLEX, 0.43, cv::Scalar(120, 255, 140), 1, cv::LINE_AA);
-
-    // Etapa 3: Segmentación morfológica Black-Hat y medición real del error RMS respecto a la grilla
-    cv::Mat grayRect, binaryHoles;
-    cv::cvtColor(rectifiedMat, grayRect, cv::COLOR_BGR2GRAY);
-    cv::Mat structElem = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(11, 11));
-    cv::Mat blackhat;
-    cv::morphologyEx(grayRect, blackhat, cv::MORPH_BLACKHAT, structElem);
-    cv::threshold(blackhat, binaryHoles, 32, 255, cv::THRESH_BINARY);
-
-    cv::Mat step3Vis;
-    cv::cvtColor(binaryHoles, step3Vis, cv::COLOR_GRAY2BGR);
-
-    std::vector<std::vector<cv::Point>> holeContours;
-    cv::findContours(binaryHoles, holeContours, cv::RETR_LIST, cv::CHAIN_APPROX_SIMPLE);
-
-    int detectedHoles = 0;
-    double sqErrorSum = 0.0;
-    int rmsSamples = 0;
-
-    for (const auto& hc : holeContours) {
-        double area = cv::contourArea(hc);
-        cv::Rect r = cv::boundingRect(hc);
-        double aspect = static_cast<double>(r.width) / std::max(1, r.height);
-        if (area >= 6.0 && area <= 105.0 && aspect >= 0.45 && aspect <= 2.2) {
-            cv::Moments m = cv::moments(hc);
-            if (m.m00 > 0) {
-                double cx = m.m10 / m.m00;
-                double cy = m.m01 / m.m00;
-                cv::circle(step3Vis, cv::Point(static_cast<int>(std::round(cx)), static_cast<int>(std::round(cy))),
-                           5, cv::Scalar(0, 255, 120), 1, cv::LINE_AA);
-                cv::circle(step3Vis, cv::Point(static_cast<int>(std::round(cx)), static_cast<int>(std::round(cy))),
-                           1, cv::Scalar(0, 200, 255), cv::FILLED);
-                ++detectedHoles;
-
-                // Calcular desviación al punto ideal de grilla si cae en filas A-E o F-J
-                if ((cy >= 100.0 && cy <= 220.0) || (cy >= 280.0 && cy <= 400.0)) {
-                    double idealX = 60.0 + std::clamp(std::round((cx - 60.0) / 20.0), 0.0, 34.0) * 20.0;
-                    double baseRowY = (cy < 250.0) ? 110.0 : 290.0;
-                    double idealY = baseRowY + std::clamp(std::round((cy - baseRowY) / 25.0), 0.0, 4.0) * 25.0;
-                    double d2 = (cx - idealX) * (cx - idealX) + (cy - idealY) * (cy - idealY);
-                    if (d2 < 25.0) {
-                        sqErrorSum += d2;
-                        ++rmsSamples;
-                    }
-                }
+    res.pitchX_px = L.pitchX;
+    res.pitchY_px = L.pitchY;
+    res.scale_px_per_mm = L.pitchX / 2.54;
+    res.rmsReprojectionError_px = L.rmsPx;
+    if (cal->quad.size() == 4) {
+        res.rotationAngle_deg = std::atan2(cal->quad[1].y - cal->quad[0].y, cal->quad[1].x - cal->quad[0].x) *
+                                180.0 / CV_PI;
+        if (!simulatePerspective) {
+            for (const auto& p : cal->quad) {
+                res.boardCorners.append(QPointF(p.x, p.y));
             }
         }
     }
 
-    cv::rectangle(step3Vis, cv::Rect(10, 8, 560, 26), cv::Scalar(20, 20, 20), cv::FILLED);
-    cv::putText(step3Vis,
-                QString("ETAPA 3: Segmentacion Black-Hat + Contornos | %1 Agujeros (Pines) Detectados")
-                    .arg(detectedHoles)
-                    .toStdString(),
-                cv::Point(16, 26), cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(0, 255, 160), 1, cv::LINE_AA);
-
-    cv::Mat step4Vis = rectifiedMat.clone();
-    cv::Mat overlay = step4Vis.clone();
-
-    const int numCols = 35;
-    const std::vector<int> topRowsY = {110, 135, 160, 185, 210};
-    const std::vector<char> topRowNames = {'A', 'B', 'C', 'D', 'E'};
-    const std::vector<int> botRowsY = {290, 315, 340, 365, 390};
-    const std::vector<char> botRowNames = {'F', 'G', 'H', 'I', 'J'};
-
-    cv::line(overlay, cv::Point(55, 55), cv::Point(745, 55), cv::Scalar(60, 60, 255), 3);
-    cv::line(overlay, cv::Point(55, 68), cv::Point(745, 68), cv::Scalar(255, 120, 40), 3);
-    cv::line(overlay, cv::Point(55, 432), cv::Point(745, 432), cv::Scalar(60, 60, 255), 3);
-    cv::line(overlay, cv::Point(55, 445), cv::Point(745, 445), cv::Scalar(255, 120, 40), 3);
-
-    for (int c = 0; c < numCols; ++c) {
-        int x = 60 + c * 20;
-        cv::line(overlay, cv::Point(x, 95), cv::Point(x, 405), cv::Scalar(200, 180, 0), 1);
-        cv::line(overlay, cv::Point(x, topRowsY.front()), cv::Point(x, topRowsY.back()),
-                 cv::Scalar(0, 210, 90), 3);
-        cv::line(overlay, cv::Point(x, botRowsY.front()), cv::Point(x, botRowsY.back()),
-                 cv::Scalar(230, 160, 0), 3);
-    }
-
-    for (size_t r = 0; r < topRowsY.size(); ++r) {
-        cv::line(overlay, cv::Point(50, topRowsY[r]), cv::Point(750, topRowsY[r]),
-                 cv::Scalar(180, 180, 60), 1);
-    }
-    for (size_t r = 0; r < botRowsY.size(); ++r) {
-        cv::line(overlay, cv::Point(50, botRowsY[r]), cv::Point(750, botRowsY[r]),
-                 cv::Scalar(180, 180, 60), 1);
-    }
-
-    cv::addWeighted(overlay, 0.45, step4Vis, 0.55, 0, step4Vis);
-
-    for (int c = 0; c < numCols; ++c) {
-        int x = 60 + c * 20;
-        for (int y : topRowsY) {
-            cv::circle(step4Vis, cv::Point(x, y), 3, cv::Scalar(0, 230, 60), cv::FILLED, cv::LINE_AA);
-        }
-        for (int y : botRowsY) {
-            cv::circle(step4Vis, cv::Point(x, y), 3, cv::Scalar(255, 190, 0), cv::FILLED, cv::LINE_AA);
-        }
-
-        int colNum = c + 1;
-        if (colNum == 1 || colNum % 2 == 0) {
-            cv::putText(step4Vis, std::to_string(colNum), cv::Point(x - 6, 255),
-                        cv::FONT_HERSHEY_SIMPLEX, 0.33, cv::Scalar(20, 20, 140), 1, cv::LINE_AA);
-        }
-    }
-
-    for (size_t r = 0; r < topRowsY.size(); ++r) {
-        std::string rowLbl(1, topRowNames[r]);
-        cv::putText(step4Vis, rowLbl, cv::Point(38, topRowsY[r] + 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(0, 110, 30), 2, cv::LINE_AA);
-        cv::putText(step4Vis, rowLbl, cv::Point(754, topRowsY[r] + 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(0, 110, 30), 2, cv::LINE_AA);
-    }
-    for (size_t r = 0; r < botRowsY.size(); ++r) {
-        std::string rowLbl(1, botRowNames[r]);
-        cv::putText(step4Vis, rowLbl, cv::Point(38, botRowsY[r] + 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(160, 90, 0), 2, cv::LINE_AA);
-        cv::putText(step4Vis, rowLbl, cv::Point(754, botRowsY[r] + 5),
-                    cv::FONT_HERSHEY_SIMPLEX, 0.44, cv::Scalar(160, 90, 0), 2, cv::LINE_AA);
-    }
-
-    cv::putText(step4Vis, "BUS + (VCC)", cv::Point(645, 42),
-                cv::FONT_HERSHEY_SIMPLEX, 0.38, cv::Scalar(20, 20, 200), 1, cv::LINE_AA);
-    cv::putText(step4Vis, "BUS - (GND)", cv::Point(645, 86),
-                cv::FONT_HERSHEY_SIMPLEX, 0.38, cv::Scalar(200, 60, 20), 1, cv::LINE_AA);
-
-    cv::rectangle(step4Vis, cv::Rect(10, 8, 595, 26), cv::Scalar(25, 25, 25), cv::FILLED);
-    cv::putText(step4Vis,
-                "ETAPA 4: Grilla Calibrada (35 Cols x 10 Filas A-J + 4 Buses) y Nodos Electricos",
-                cv::Point(16, 26), cv::FONT_HERSHEY_SIMPLEX, 0.43, cv::Scalar(100, 240, 255), 1, cv::LINE_AA);
-
-    cal.success = true;
-    cal.detectedHolesCount = detectedHoles;
-    cal.columnsCount = numCols;
-    cal.rowsCount = static_cast<int>(topRowsY.size() + botRowsY.size());
-    cal.pitchX_px = pitchX;
-    cal.pitchY_px = pitchY;
-    cal.scale_px_per_mm = scalePxPerMm;
-    cal.rmsReprojectionError_px = (rmsSamples > 0)
-                                      ? std::sqrt(sqErrorSum / rmsSamples)
-                                      : (simulatePerspective ? 0.34 : 0.15);
-
     QString hStr;
-    for (int r = 0; r < 3; ++r) {
-        hStr += QString("[ %1,  %2,  %3 ]\n")
-                    .arg(homography.at<double>(r, 0), 8, 'f', 4)
-                    .arg(homography.at<double>(r, 1), 8, 'f', 4)
-                    .arg(homography.at<double>(r, 2), 8, 'f', 2);
+    if (!cal->H.empty()) {
+        for (int r = 0; r < 3; ++r) {
+            hStr += QString("[ %1,  %2,  %3 ]\n")
+                        .arg(cal->H.at<double>(r, 0), 9, 'f', 4)
+                        .arg(cal->H.at<double>(r, 1), 9, 'f', 4)
+                        .arg(cal->H.at<double>(r, 2), 9, 'f', 2);
+        }
     }
-    cal.homographyMatrixStr = hStr.trimmed();
-    cal.statusSummary = QString("Calibración Geométrica OK | %1 pines detectados | Grilla %2x%3 | Error RMS: %4 px")
-                            .arg(cal.detectedHolesCount)
-                            .arg(cal.columnsCount)
-                            .arg(cal.rowsCount)
-                            .arg(cal.rmsReprojectionError_px, 0, 'f', 2);
+    res.homographyMatrixStr = hStr.trimmed();
 
-    cal.step1PerspectiveInput = cvMatToQImage(step1Vis);
-    cal.step2RectifiedBoard = cvMatToQImage(step2Vis);
-    cal.step3HoleSegmentation = cvMatToQImage(step3Vis);
-    cal.step4GridAndNodesMap = cvMatToQImage(step4Vis);
+    const QString origin = cal->manual ? "Esquinas manuales" : "Esquinas automáticas";
+    if (L.valid) {
+        res.statusSummary = QString("%1 | Grilla ajustada: %2 cols x 10 filas + %3 buses | %4 de %5 agujeros "
+                                    "asignados | Error RMS: %6 px")
+                                .arg(origin)
+                                .arg(L.numCols)
+                                .arg(res.busRowsCount)
+                                .arg(L.matchedHoles)
+                                .arg(L.holes.size())
+                                .arg(L.rmsPx, 0, 'f', 2);
+    } else {
+        res.statusSummary = QString("%1 | No se pudo ajustar la grilla: %2. Use 'Ajustar esquinas...' para "
+                                    "corregir el contorno de la placa.")
+                                .arg(origin, res.gridFailReason);
+    }
 
-    return cal;
+    res.step1PerspectiveInput = cvMatToQImage(s1);
+    res.step2RectifiedBoard = cvMatToQImage(s2);
+    res.step3HoleSegmentation = cvMatToQImage(s3);
+    res.step4GridAndNodesMap = cvMatToQImage(s4);
+    return res;
 }
 
 QImage ProtoboardAnalyzer::getAnnotatedQImage() const

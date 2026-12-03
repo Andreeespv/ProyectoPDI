@@ -28,6 +28,10 @@ public:
      */
     void refreshCalibration();
 
+signals:
+    /// Se emite cuando el usuario corrige (o restablece) las esquinas de la placa.
+    void boardCornersChanged();
+
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
@@ -36,6 +40,7 @@ protected:
 private slots:
     void onTogglePerspectiveSimulation(bool checked);
     void onTabChanged(int index);
+    void onAdjustCorners();
 
 private:
     void setupUi();
@@ -47,6 +52,7 @@ private:
 
     QCheckBox* m_chkSimulatePerspective = nullptr;
     QPushButton* m_btnRecalculate = nullptr;
+    QPushButton* m_btnAdjustCorners = nullptr;
     QTabWidget* m_tabWidget = nullptr;
 
     // Etiquetas para la vista cuádruple (2x2)

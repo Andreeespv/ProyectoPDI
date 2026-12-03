@@ -1,12 +1,21 @@
 #pragma once
 
 #include "models/Types.h"
+#include "vision/BoardCalibrator.h"
 #include <QImage>
+#include <QPointF>
 #include <QStringList>
 #include <opencv2/core.hpp>
 #include <opencv2/dnn.hpp>
 
 namespace pdi {
+
+struct OverlayRenderOptions {
+    bool showBoxes = true;
+    bool showLabels = true;
+    bool showValues = true;
+    bool showBoardOutline = true;
+};
 
 /**
  * @brief Pipeline de visión por computador e IA con OpenCV DNN (YOLOv8 ONNX),
@@ -60,12 +69,28 @@ public:
      */
     QImage renderComponentsOverlay(const QVector<ComponentRecord>& components,
                                    const QString& bannerText = QString(),
-                                   int highlightIndex = -1);
+                                   int highlightIndex = -1,
+                                   const OverlayRenderOptions& options = OverlayRenderOptions{});
 
     /**
      * @brief Ejecuta y genera las 4 etapas de Calibración Geométrica (Homografía) y Grilla.
      */
-    GridCalibrationResult runGridCalibration(bool simulatePerspective = true);
+    GridCalibrationResult runGridCalibration(bool simulatePerspective = false);
+
+    /**
+     * @brief Esquinas manuales de la placa (P1..P4 en coordenadas de la foto original, P1 = esquina
+     *        que quedará arriba a la izquierda y el resto en sentido horario). Reemplazan la detección
+     *        automática de la etapa 1 hasta que se cargue otra imagen o se llame a clearManualBoardCorners().
+     */
+    void setManualBoardCorners(const QVector<QPointF>& corners);
+    void clearManualBoardCorners();
+    bool hasManualBoardCorners() const { return m_manualCorners.size() == 4; }
+
+    /// Esquinas actuales de la placa (manuales o detectadas) en la foto original.
+    QVector<QPointF> currentBoardCorners() const;
+
+    /// Calibración geométrica de la imagen actual (se calcula una vez por imagen y se reutiliza).
+    const BoardCalibration& boardCalibration() const;
 
     static QString mapPointToGridPin(int x, int y, int imgW, int imgH);
     static QStringList expandPinSpec(const QString& pinSpec);
@@ -103,7 +128,8 @@ private:
     void drawAnnotationsOnMat(cv::Mat& canvas,
                               const QVector<ComponentRecord>& components,
                               const QString& bannerText,
-                              int highlightIndex = -1) const;
+                              int highlightIndex = -1,
+                              const OverlayRenderOptions& options = OverlayRenderOptions{}) const;
     void buildConnectionsFromPins(int photoId, AnalysisResult& result) const;
     static bool detectBreadboardQuad(const cv::Mat& bgr, std::vector<cv::Point2f>& outQuad);
     static cv::Mat createBaseBreadboardCanvas();
@@ -119,6 +145,12 @@ private:
     bool m_boardDetected = false;
     QRect m_detectedBoardRect;
     std::vector<cv::Point2f> m_detectedBoardQuad;
+
+    // Calibración geométrica real (etapas 1-4) de la imagen actual
+    std::vector<cv::Point2f> m_manualCorners;
+    mutable BoardCalibration m_calibration;
+    mutable bool m_calibrationReady = false;
+    void invalidateCalibration();
 
     cv::dnn::Net m_onnxNet;
     bool m_onnxLoaded = false;
