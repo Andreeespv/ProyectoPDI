@@ -1,0 +1,76 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "ucrt64-debug",
+      "displayName": "MSYS2 UCRT64 - Debug",
+      "description": "Compilación nativa Windows x64 (GCC UCRT64 + Ninja + Qt6 + OpenCV)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_COMPILER": "C:/msys64/ucrt64/bin/g++.exe",
+        "CMAKE_MAKE_PROGRAM": "C:/msys64/ucrt64/bin/ninja.exe",
+        "CMAKE_PREFIX_PATH": "C:/msys64/ucrt64",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      },
+      "environment": {
+        "PATH": "C:/msys64/ucrt64/bin;$penv{PATH}",
+        "QT_PLUGIN_PATH": "C:/msys64/ucrt64/share/qt6/plugins"
+      }
+    },
+    {
+      "name": "ucrt64-release",
+      "displayName": "MSYS2 UCRT64 - Release",
+      "description": "Compilación optimizada Windows x64 (GCC UCRT64 + Ninja + Qt6 + OpenCV)",
+      "inherits": "ucrt64-debug",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "ucrt64-debug",
+      "displayName": "Build Debug (UCRT64)",
+      "configurePreset": "ucrt64-debug"
+    },
+    {
+      "name": "ucrt64-release",
+      "displayName": "Build Release (UCRT64)",
+      "configurePreset": "ucrt64-release"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "ucrt64-debug",
+      "displayName": "Test Debug (UCRT64)",
+      "configurePreset": "ucrt64-debug",
+      "output": {
+        "outputOnFailure": true
+      },
+      "environment": {
+        "PATH": "C:/msys64/ucrt64/bin;$penv{PATH}",
+        "QT_PLUGIN_PATH": "C:/msys64/ucrt64/share/qt6/plugins"
+      }
+    },
+    {
+      "name": "ucrt64-release",
+      "displayName": "Test Release (UCRT64)",
+      "configurePreset": "ucrt64-release",
+      "output": {
+        "outputOnFailure": true
+      },
+      "environment": {
+        "PATH": "C:/msys64/ucrt64/bin;$penv{PATH}",
+        "QT_PLUGIN_PATH": "C:/msys64/ucrt64/share/qt6/plugins"
+      }
+    }
+  ]
+}

@@ -213,24 +213,35 @@ void MainWindow::applyDesktopTheme()
             background-color: #ebebeb;
             color: #1f1f1f;
         }
+        QLabel, QCheckBox {
+            color: #1f1f1f;
+        }
         QMenuBar {
             background-color: #f6f6f6;
+            color: #1f1f1f;
             border-bottom: 1px solid #c4c4c4;
             padding: 1px 4px;
         }
         QMenuBar::item {
             padding: 4px 10px;
             background: transparent;
+            color: #1f1f1f;
         }
         QMenuBar::item:selected {
             background-color: #dcdcdc;
+            color: #1f1f1f;
         }
         QMenu {
             background-color: #ffffff;
+            color: #1f1f1f;
             border: 1px solid #b8b8b8;
         }
         QMenu::item {
             padding: 5px 22px;
+            color: #1f1f1f;
+        }
+        QMenu::item:disabled {
+            color: #888888;
         }
         QMenu::item:selected {
             background-color: #3a546b;
@@ -266,6 +277,13 @@ void MainWindow::applyDesktopTheme()
             min-height: 20px;
             color: #1f1f1f;
         }
+        QComboBox QAbstractItemView {
+            background-color: #ffffff;
+            color: #1f1f1f;
+            selection-background-color: #3a546b;
+            selection-color: #ffffff;
+            border: 1px solid #b5b5b5;
+        }
         QComboBox:focus, QLineEdit:focus, QSpinBox:focus {
             border: 1px solid #3a546b;
         }
@@ -283,6 +301,9 @@ void MainWindow::applyDesktopTheme()
         }
         QPushButton:pressed {
             background-color: #d8d8d8;
+        }
+        QPushButton:disabled {
+            color: #888888;
         }
         QPushButton#btnAnalyze {
             background-color: #34495e;
@@ -322,10 +343,15 @@ void MainWindow::applyDesktopTheme()
         QTableWidget {
             background-color: #ffffff;
             alternate-background-color: #f7f7f7;
+            color: #1f1f1f;
             border: 1px solid #bfbfbf;
             gridline-color: #e0e0e0;
             selection-background-color: #3a546b;
             selection-color: #ffffff;
+        }
+        QTableWidget::item:selected {
+            background-color: #3a546b;
+            color: #ffffff;
         }
         QHeaderView::section {
             background-color: #e9e9e9;
@@ -338,7 +364,10 @@ void MainWindow::applyDesktopTheme()
         }
         QListWidget {
             background-color: #ffffff;
+            color: #1f1f1f;
             border: 1px solid #bfbfbf;
+            selection-background-color: #3a546b;
+            selection-color: #ffffff;
         }
         QListWidget::item {
             padding: 4px 6px;
@@ -357,8 +386,17 @@ void MainWindow::applyDesktopTheme()
         }
         QFrame#frameSelectedComponentCard {
             background-color: #ffffff;
+            color: #1f1f1f;
             border: 1px solid #c4c4c4;
             border-radius: 2px;
+        }
+        QFrame#frameSelectedComponentCard QLabel {
+            color: #1f1f1f;
+        }
+        QToolTip {
+            background-color: #ffffdc;
+            color: #1f1f1f;
+            border: 1px solid #999999;
         }
         QStatusBar {
             background-color: #f5f5f5;
@@ -413,7 +451,7 @@ void MainWindow::setupViewerControls()
     m_btnClassVisibility->setText("Filtrar Clases Visibles (Todas) ▾");
     m_btnClassVisibility->setPopupMode(QToolButton::InstantPopup);
     m_btnClassVisibility->setStyleSheet(
-        "QToolButton { background-color: #fdfdfd; border: 1px solid #b0b0b0; border-radius: 2px; padding: 3px 8px; }"
+        "QToolButton { background-color: #fdfdfd; color: #1f1f1f; border: 1px solid #b0b0b0; border-radius: 2px; padding: 3px 8px; }"
         "QToolButton:hover { background-color: #e8e8e8; }"
         "QToolButton::menu-indicator { image: none; }"
     );

@@ -216,7 +216,7 @@ void GridCalibrationDialog::setupUi()
     );
     lblLegend->setWordWrap(true);
     lblLegend->setStyleSheet(
-        "background-color: #ffffff; border: 1px solid #bfbfbf; padding: 6px;"
+        "background-color: #ffffff; color: #1f1f1f; border: 1px solid #bfbfbf; padding: 6px;"
     );
     rightLayout->addWidget(lblLegend);
 

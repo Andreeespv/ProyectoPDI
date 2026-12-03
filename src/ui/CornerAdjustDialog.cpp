@@ -210,7 +210,7 @@ CornerAdjustDialog::CornerAdjustDialog(const QImage& image, const QVector<QPoint
     auto* layout = new QVBoxLayout(this);
     m_hint = new QLabel(this);
     m_hint->setWordWrap(true);
-    m_hint->setStyleSheet("background-color: #ffffff; border: 1px solid #bfbfbf; padding: 6px;");
+    m_hint->setStyleSheet("background-color: #ffffff; color: #1f1f1f; border: 1px solid #bfbfbf; padding: 6px;");
     layout->addWidget(m_hint);
 
     m_canvas = new CornerCanvas(image, this);
